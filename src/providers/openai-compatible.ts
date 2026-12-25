@@ -52,6 +52,8 @@ export function createOpenAICompatibleProvider(config: OpenAICompatibleConfig): 
       const shown = (() => { const u = new URL(url); return u.origin + u.pathname; })();
       const redact = (s: string) => { const k = config.apiKeyEnv && process.env[config.apiKeyEnv]; return (k ? s.split(k).join("[redacted]") : s).slice(0, 200); };
       const tools = TOOL_DEFS.filter((t) => input.allowedTools.includes(t.function.name));
+      // Sent as is: plainAtSigns (prompt-text.ts) is about Claude Code, which this provider does not use. UNTESTED:
+      // whether a given server expands `@path` words in a message itself.
       const messages: any[] = [{ role: "user", content: input.prompt }];
       const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
       const price = config.pricesUsdPerMTok?.[input.model];

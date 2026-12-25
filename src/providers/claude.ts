@@ -1,5 +1,6 @@
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import type { Options, PermissionMode, SettingSource } from "@anthropic-ai/claude-agent-sdk";
+import { originalAtSigns, plainAtSigns } from "./prompt-text.js";
 import type { Provider, ProviderRunInput, ProviderRunOutput, Role } from "./types.js";
 
 /** Aliases, not pinned ids, so each new release is picked up. */
@@ -50,7 +51,7 @@ export const claudeProvider: Provider = {
 
     let messageCount = 0;
     try {
-      for await (const message of query({ prompt: input.prompt, options: sdkOpts })) {
+      for await (const message of query({ prompt: plainAtSigns(input.prompt), options: sdkOpts })) {
         messageCount++;
 
         // Log message types for debugging
@@ -67,7 +68,7 @@ export const claudeProvider: Provider = {
         // Capture the final result
         if (message.type === "result") {
           const msg = message as Record<string, unknown>;
-          result = (msg.result as string) ?? "";
+          result = originalAtSigns((msg.result as string) ?? "");
           sessionId = (msg.session_id as string) ?? "";
           durationMs = (msg.duration_ms as number) ?? 0;
           totalCostUsd = (msg.total_cost_usd as number) ?? 0;
