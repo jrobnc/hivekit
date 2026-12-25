@@ -1,6 +1,6 @@
 {
   "name": "hivekit",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Declare what done means — hivekit builds until it's true. Reference compiler for HIVE.md (intent-as-source for AI agents)",
   "type": "module",
   "engines": {

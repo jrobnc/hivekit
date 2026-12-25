@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "hivekit",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Run HiveKit's Planner, Generator, and Evaluator loop from Codex. Declare what done means in a HIVE.md intent file, then build, review, or improve code until the success criteria hold. Requires the hivekit CLI and an ANTHROPIC_API_KEY.",
   "author": {
     "name": "Jody Roberts",
