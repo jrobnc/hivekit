@@ -123,7 +123,7 @@ export function advisorVerdict(reply: string): "ok" | "objection" | "none" {
   const okFirst = /^\W*ok\W*$/i.test(lines[0] ?? "");
 
   // Withdrawn only by a plain statement that it is: "is now fixed", "considered". "hasn't been addressed", "only partly
-  // fixed" and "the retry test was dropped" keep it standing.
+  // fixed" and "the retry test was dropped" keep it standing. An objection that opens the reply is never withdrawn this way.
   const isNothing = /^\W*(?:none|no|nil|n\/a|fixed|resolved|considered|dropped|withdrawn|addressed)(?:\s+(?:found|remaining|left|raised))?\s*(?:[.;!)–—]|-\s|$)/i;
   const isSettled = /^(?:\s+(?:considered|dropped|withdrawn|resolved|fixed|addressed)\b|[^.;:]*\b(?:is|are|was|were|has been|have been)\s+(?:(?:now|all|both|already)\s+)*(?:fixed|resolved|withdrawn|addressed)\s*(?:[.,;:)]|in\b|by\b|$))/i;
   let unexplained = false;
@@ -134,7 +134,7 @@ export function advisorVerdict(reply: string): "ok" | "objection" | "none" {
       let rest = line.slice(m.index + m[0].length).slice(0, 300);
       if (/^\s*:?$/.test(rest)) rest += ` ${(lines[n + 1] ?? "").slice(0, 60)}`; // "Objections:" with "- none" below it
       const reason = /^\s*(?:[:.,\-–—]|$)/.test(rest);
-      if (/\b(?:no|any|without)\s+$/i.test(before) || isNothing.test(rest) || (!/^\s*[:–—-]/.test(rest) && isSettled.test(rest))) continue;
+      if (/\b(?:no|any|without)\s+$/i.test(before) || isNothing.test(rest) || ((n > 0 || before.trim()) && !/^\s*[:–—-]/.test(rest) && isSettled.test(rest))) continue;
       const opens = /(?:^[^\p{L}\d]*(?:\d+[.)]\s*)?|[.!?:;,(|–—]\s*|\s-\s+)(?:(?:my|the|final)\s+)*(?:verdict(?:\s+is)?[^\p{L}\d]*)?$/iu.test(before);
       const capitals = m[0] === m[0].toUpperCase();
       if (opens && (reason || (!okFirst && (capitals || (n === 0 && !before.trim()))))) return "objection";
