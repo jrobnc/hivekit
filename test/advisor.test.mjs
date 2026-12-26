@@ -7,7 +7,7 @@ import { join } from "path";
 // Isolate HOME before any import: the ledger path is fixed at module load.
 const home = mkdtempSync(join(tmpdir(), "hivekit-home-"));
 process.env.HOME = home;
-const { jevYesNo, maskForJev, advise } = await import("../dist/advisor.js");
+const { jevYesNo, maskForJev, advise, advisorObjects } = await import("../dist/advisor.js");
 
 // None of these cases may reach the network: each returns null before fetch.
 test("jev is off unless HIVEKIT_JEV=1, even with a key", async () => {
@@ -38,5 +38,23 @@ test("maskForJev masks emails and phones and caps length", () => {
 
 test("advisor can be switched off without spending", async () => {
   process.env.HIVEKIT_ADVISOR = "0";
-  assert.deepEqual(await advise("plan", process.cwd(), ""), { ok: true, note: "advisor off" });
+  assert.deepEqual(await advise("plan", process.cwd(), ""), { ok: true, note: "advisor off", notRun: "switched off with HIVEKIT_ADVISOR=0" });
+});
+
+test("an objection counts wherever its line is; a reply that opens with OK is an OK", () => {
+  for (const r of [
+    "OBJECTION\n- wrong approach",
+    "objection: wrong approach",
+    "I have what I need for a verdict.\n\nOBJECTION\n- not committed",
+    "Checked the diff.\n**OBJECTION**\n- x",
+    "Done.\n## Verdict: OBJECTION\n- x",
+  ]) assert.equal(advisorObjects(r), true, r);
+  for (const r of [
+    "OK",
+    "**OK**\nNothing skipped.",
+    "OK\nObjection considered and dropped: the test exists.",
+    "Nothing further is needed. OK\n- Diff matches",
+    "Checked it all.\nThis is a note, not an objection.",
+    "",
+  ]) assert.equal(advisorObjects(r), false, r);
 });

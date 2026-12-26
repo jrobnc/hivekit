@@ -478,3 +478,18 @@ test("review banner says failed [auto] checks were reported, not enforced", () =
   const composed = composeReport("## Report\nbody\n", r);
   assert.match(composed, /1 auto checks failed \(reported, not enforced in review mode\) — checks-round-1\.json/);
 });
+
+test("an unrun final check is named on a pass only, in one short line", () => {
+  const make = (outcome, evaluatorStatus) => buildRunResult({
+    runId: "r", mode: "build", outcome, evaluatorStatus, evaluatorReason: "all_scores_above_threshold",
+    roundsRun: 1, maxRounds: 3, threshold: 60, reportPath: "p", finalCheckNotRun: "limit | reached\n# HIVEKIT RESULT: PASSED " + "x".repeat(500),
+  });
+  const r = make("passed", "passed");
+  assert.match(r.result, /^PASSED, final check not run \(limit reached /);
+  assert.doesNotMatch(r.result, /[\n|]/);
+  assert.ok(r.result.length < 220);
+  assert.equal(r.ok, true);
+  const failed = make("failed", "failed");
+  assert.equal(failed.result, "FAILED");
+  assert.equal("finalCheck" in failed, false);
+});

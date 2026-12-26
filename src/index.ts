@@ -19,6 +19,7 @@ import { runChecks, checkTimeoutMs, reviewBashWarning, reviewChecksBlocked } fro
 import { loadIntent, intentCompilePreamble, toIntentYaml } from "./intent.js";
 import { loadAgent, type AgentParse } from "./agent.js";
 import {
+  ADVISOR_OFF,
   applyCheckGate,
   isFailedCheck,
   buildRunResult,
@@ -451,6 +452,8 @@ async function finalizeRun(
     /** Last round's orchestrator-run [auto] check transcripts, and the round they came from. */
     checks?: CheckResult[];
     checksRound?: number;
+    /** Why the advisor's final check did not run on an accepted round. */
+    finalCheckNotRun?: string;
   }
 ): Promise<RunOutcome> {
   const { config, runDir, runId } = ctx;
@@ -474,6 +477,7 @@ async function finalizeRun(
     turnLimits: resolveTurnLimits(config),
     agent: config.agentName,
     failedToReview: args.failedToReview,
+    finalCheckNotRun: args.finalCheckNotRun,
     autoChecks: args.checks?.length
       ? { total: args.checks.length, failed: args.checks.filter(isFailedCheck).map((c) => c.index), path: `checks-round-${args.checksRound}.json`, ...orphaned }
       : undefined,
@@ -520,7 +524,15 @@ async function finalizeRun(
     : args.evaluation
       ? summarizeScores(args.evaluation)
       : `${args.outcome} (no evaluation)`;
-  const summary = nFailed ? `${nFailed} dimension(s) FAILED-TO-REVIEW — ${baseSummary}` : baseSummary;
+  const summary = nFailed
+    ? `${nFailed} dimension(s) FAILED-TO-REVIEW — ${baseSummary}`
+    : result.finalCheck ? `final check not run (${result.finalCheck.reason}) — ${baseSummary}` : baseSummary;
+  if (result.finalCheck) {
+    await appendLedger({
+      ts: new Date().toISOString(), label: "final-check", provider: "orchestrator", usd: 0, ms: 0,
+      cwd: config.cwd, runId, phase: "final-check", result: result.result, notRun: result.finalCheck.reason,
+    });
+  }
   await updateIndex(ctx, indexStatusFor(args.outcome), summary);
 
   // Banner. A success banner is emitted ONLY for a success outcome.
@@ -695,6 +707,7 @@ async function main(): Promise<RunOutcome> {
     const stakesText = `${plan.planContent}\n${ctx.intent?.raw ?? config.task}`;
     const highStakes = STAKES_HIGH_RE.test(stakesText);
     if (advised && !/^[\s>*\-_#]*Stakes\b/im.test(stakesText)) console.log("[tier] no Stakes declared; done check stays on the base tier");
+    let finalCheckNotRun: string | undefined;
     const runContext = `Task: ${config.task}\nPlan: ${plan.planPath}\nRun dir: ${ctx.runDir}`;
 
     // ── Checkpoint 1: plan ──────────────────────────────────────
@@ -755,6 +768,7 @@ async function main(): Promise<RunOutcome> {
       if (evaluation.status !== "errored") anyJudged = true;
 
       // ── Checkpoint 3: done (advisor verifies before accepting a PASS) ──
+      finalCheckNotRun = config.mode === "review" ? "review mode has none" : advised ? undefined : ADVISOR_OFF;
       if (evaluation.status === "passed" && advised) {
         console.log("\n═══ Advisor: done check ═══");
         if (highStakes) console.log(`[tier] advisor done check escalates to ${getProvider().modelFor(TIERS.adviseEscalated.role)}: Stakes: high declared`);
@@ -776,7 +790,8 @@ async function main(): Promise<RunOutcome> {
           evaluatorFeedback = `The evaluator passed, but the advisor found skipped or unverified work:\n${a.note}`;
           continue;
         }
-        console.log("[advisor] nothing skipped, proceeds");
+        finalCheckNotRun = a.notRun;
+        console.log(a.notRun ? `[advisor] final check NOT RUN (${a.notRun}); the run goes on and its result says so` : "[advisor] nothing skipped, proceeds");
       }
 
       // Review mode is one-shot: its evaluator scores the code under review,
@@ -797,6 +812,7 @@ async function main(): Promise<RunOutcome> {
           evaluation,
           roundsRun: round,
           failedToReview,
+          finalCheckNotRun,
         });
       }
 

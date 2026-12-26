@@ -3,6 +3,7 @@ import { homedir } from "os";
 import { join, dirname } from "path";
 import { runAgent, TIERS, LEDGER, positiveNumber } from "./sdk-utils.js";
 import { toolsFor } from "./trust.js";
+import { ADVISOR_OFF } from "./outcome.js";
 import type { Mode } from "./types.js";
 
 // ── Jev: cheap yes/no forks ─────────────────────────────────────────
@@ -102,10 +103,22 @@ const ASKS: Record<Checkpoint, string> = {
 export interface Advice {
   ok: boolean;
   note: string;
+  /** Why there was no check at all; `ok` is true then, but nothing was looked at. */
+  notRun?: string;
+}
+
+/**
+ * Did the advisor object? It is asked to put the verdict first, but often writes a sentence before it; reading only
+ * the first word turned those objections into approvals. So: a reply that opens with OK is an OK, otherwise any line
+ * that starts with OBJECTION (markup allowed) is an objection. In doubt this errs towards objecting.
+ */
+export function advisorObjects(reply: string): boolean {
+  if (/^[\s*_#`>]*OK\b/.test(reply)) return false;
+  return /^[\s*_#`>]*(?:verdict\W{1,5})?OBJECTION\b/im.test(reply);
 }
 
 export async function advise(checkpoint: Checkpoint, cwd: string, context: string, runId: string, escalate = false, mode: Mode = "build"): Promise<Advice> {
-  if (process.env.HIVEKIT_ADVISOR === "0") return { ok: true, note: "advisor off" };
+  if (process.env.HIVEKIT_ADVISOR === "0") return { ok: true, note: "advisor off", notRun: ADVISOR_OFF };
   try {
     const { result } = await runAgent({
       ...(escalate ? TIERS.adviseEscalated : TIERS.advise), // escalated tier is chosen by the loop (index.ts), never here
@@ -123,9 +136,10 @@ First line: exactly OK or OBJECTION. Then at most five short lines of reasons.
 
 ${context}`,
     });
-    return { ok: !/^\s*OBJECTION/i.test(result), note: result.trim() };
+    return { ok: !advisorObjects(result), note: result.trim() };
   } catch (err) {
     // An unavailable advisor must not sink the run; say so and carry on.
-    return { ok: true, note: `advisor unavailable: ${err instanceof Error ? err.message : err}` };
+    const why = err instanceof Error ? err.message : String(err);
+    return { ok: true, note: `advisor unavailable: ${why}`, notRun: why };
   }
 }

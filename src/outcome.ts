@@ -44,6 +44,9 @@ export const EXIT_CODES: Record<RunOutcome, number> = {
   errored: 4,
 };
 
+/** Reason given when HIVEKIT_ADVISOR=0 switched the checks off. */
+export const ADVISOR_OFF = "switched off with HIVEKIT_ADVISOR=0";
+
 /** Outcomes that represent a genuinely verified success. */
 const SUCCESS_OUTCOMES: ReadonlySet<RunOutcome> = new Set<RunOutcome>([
   "passed",
@@ -219,6 +222,8 @@ export interface ResultInput {
   turnLimits?: TurnLimits;
   agent?: string;
   failedToReview?: { dimension: string; error: string }[];
+  /** Why the advisor's final check did not run; only used on a "passed" outcome. */
+  finalCheckNotRun?: string;
   autoChecks?: RunResult["autoChecks"];
   autoChecksNotRun?: RunResult["autoChecksNotRun"];
   timestamp?: string;
@@ -247,6 +252,12 @@ export function buildRunResult(input: ResultInput): RunResult {
     timestamp: input.timestamp ?? new Date().toISOString(),
   };
   if (input.error !== undefined) result.error = input.error;
+  if (input.outcome === "passed" && input.finalCheckNotRun !== undefined) {
+    // One short line: it goes into the banner heading and the index table.
+    const reason = input.finalCheckNotRun.replace(/[\s|]+/g, " ").trim().slice(0, 160) || "no reason given";
+    result.finalCheck = { ran: false, reason };
+    result.result = `${result.result}, final check not run (${reason})`;
+  }
   if (input.autoChecks) result.autoChecks = input.autoChecks;
   if (input.autoChecksNotRun) result.autoChecksNotRun = input.autoChecksNotRun;
   if (input.turnLimits !== undefined) result.turnLimits = input.turnLimits;

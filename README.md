@@ -271,7 +271,7 @@ source ~/.zshenv
 - Nothing is sent to the HiveKit authors. There is no telemetry or analytics.
 - A cost ledger is written to `~/.cache/hivekit/ledger.jsonl` (override with `HIVEKIT_LEDGER`).
 - `HIVEKIT_MAX_USD_PER_AGENT` caps spend per agent.
-- `HIVEKIT_ADVISOR=0` disables advisor calls.
+- `HIVEKIT_ADVISOR=0` disables advisor calls; a pass then says that the final check did not run.
 - `HIVEKIT_JEV` is off by default. With `HIVEKIT_JEV=1` (and a key), masked evaluator text is sent to a third party (`api.typesafe.ai`).
 - Full policy: [docs/privacy.md](docs/privacy.md).
 
@@ -314,7 +314,7 @@ HIVEKIT_PROVIDER=openai-compatible HIVEKIT_PROVIDER_CONFIG=./provider.json hivek
 - The API key is read from the env var named in `apiKeyEnv` (omit it for local servers), sent only as a bearer header; error messages include the status and at most 200 chars of the response body (with the key redacted), never headers or the URL query.
 - **Max by default:** the launcher strips `ANTHROPIC_API_KEY` unless `HARNESS_ALLOW_API_KEY=1` is set, and reads the Keychain token only when the provider is `claude`.
 - `HIVEKIT_MAX_USD_PER_AGENT` with `openai-compatible` requires a `pricesUsdPerMTok` entry for every model in use (`frontier` and `workhorse`); otherwise the run stops before any phase. Prices stay optional when the cap is unset.
-- **No fallback:** a missing or invalid config file stops the run before any phase. A provider error fails that agent call; for the advisor it is reported as "advisor unavailable" and the run continues. hivekit never retries on another provider.
+- **No fallback:** a missing or invalid config file stops the run before any phase. A provider error fails that agent call; for the advisor it is reported as "advisor unavailable" and the run continues. If that was the final check, the run ends as `PASSED, final check not run (<reason>)` in the result line, `result.json` (`result` and `finalCheck`), the report banner, the index and the ledger; `outcome` stays `passed`. hivekit never retries on another provider.
 - Each ledger line records the `provider`.
 
 ## CLI flags

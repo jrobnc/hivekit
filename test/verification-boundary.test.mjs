@@ -257,7 +257,7 @@ test("a genuine evaluator PASS exits 0 with ok:true on round 1", () => {
   const art = runArtifacts(ws);
 
   assert.equal(run.code, 0);
-  assert.equal(art.result.result, "PASSED");
+  assert.equal(art.result.result, "PASSED, final check not run (switched off with HIVEKIT_ADVISOR=0)");
   assert.equal(art.result.ok, true);
   assert.equal(art.result.outcome, "passed");
   assert.equal(art.result.evaluator.status, "passed");
