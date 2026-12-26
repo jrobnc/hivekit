@@ -28,6 +28,10 @@ export const claudeProvider: Provider = {
       // An agent with no Write in its list is meant to be read-only (evaluator, advisor, every review agent):
       // make its list the hard set. Writers keep the SDK default set, so build/improve generators are unchanged.
       tools: input.allowedTools.includes("Write") ? undefined : input.allowedTools,
+      // `tools` does not cover MCP: the user's connected services still load into a read-only agent, and with the
+      // tool-search tool gone their full descriptions go into every request (measured: 140k tokens at the start
+      // instead of 3k). A read-only agent gets none of them.
+      ...(!input.allowedTools.includes("Write") && { mcpServers: {}, strictMcpConfig: true }),
       permissionMode: input.permissionMode as PermissionMode,
       maxTurns: input.maxTurns,
       effort: input.effort,

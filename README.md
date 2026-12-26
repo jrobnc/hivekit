@@ -126,6 +126,7 @@ An `[auto]` bullet with no command still works but is labelled `auto (unverified
 In `--mode review` the planner, reviewers, evaluator and advisor get `Read/Glob/Grep` and nothing else, so a prompt injection in unfamiliar code cannot turn into code execution; hivekit saves the spec, findings and report they return. What can and cannot run on your machine in review mode:
 
 - Agents get `Read/Glob/Grep` only, no shell.
+- None of your connected services (MCP servers, claude.ai connectors) load. The same goes for the evaluator and the advisor in build and improve mode.
 - Only your user-level Claude settings load. The reviewed repo's `.claude/settings*.json`, its hooks and its `CLAUDE.md` are not loaded.
 - `[auto]` commands from a `HIVE.md` inside the reviewed repo are **not** run.
 - What does run: commands from an intent file outside the repo, or from `--check`, through `bash -c` (the run's PATH; no login profile) with the environment stripped as above.
