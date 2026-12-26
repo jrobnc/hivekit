@@ -22,9 +22,19 @@ test("claude adapter: a list without Write becomes the hard tool set", async () 
   assert.deepEqual(seen.at(-1).tools, ["Read", "Glob", "Grep"]);
 });
 
-test("claude adapter: writers keep the SDK default tool set", async () => {
+test("claude adapter: a read-only agent loads none of the user's connected services", async () => {
+  for (const [tools, mode] of [[["Read", "Glob", "Grep"], "review"], [["Read", "Glob", "Grep"], "build"], [["Read", "Glob", "Grep", "Bash"], "review"]]) {
+    await run(tools, mode);
+    assert.equal(seen.at(-1).strictMcpConfig, true, `${tools} in ${mode}`);
+    assert.deepEqual(seen.at(-1).mcpServers, {});
+  }
+});
+
+test("claude adapter: writers keep the SDK default tool set and their connected services", async () => {
   await run(["Read", "Write", "Edit", "Bash"]);
   assert.equal(seen.at(-1).tools, undefined);
+  assert.equal("strictMcpConfig" in seen.at(-1), false);
+  assert.equal("mcpServers" in seen.at(-1), false);
 });
 
 test("claude adapter: review mode loads user settings only; other modes leave settingSources absent", async () => {
