@@ -715,7 +715,7 @@ async function main(): Promise<RunOutcome> {
       console.log("\n═══ Advisor: plan check ═══");
       const a = await advise("plan", config.cwd, runContext, ctx.runId, false, config.mode);
       await writeFile(join(ctx.runDir, "advisor-plan.md"), a.note + "\n", "utf-8");
-      console.log(a.ok ? "[advisor] plan checked, proceeds" : `[advisor] OBJECTION\n${a.note}`);
+      console.log(a.notRun ? `[advisor] plan check NOT RUN (${a.notRun}), proceeds` : a.ok ? "[advisor] plan checked, proceeds" : `[advisor] OBJECTION\n${a.note}`);
       if (!a.ok) evaluatorFeedback = `Advisor objection to the plan. Address it while building:\n${a.note}`;
     }
 

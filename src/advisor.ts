@@ -109,23 +109,30 @@ export interface Advice {
 
 /**
  * The verdict in an advisor's reply. It is asked for exactly OK or OBJECTION on the first line, but often writes a
- * sentence before it or puts markup around it. OBJECTION in capitals counts when it opens a line or a sentence
- * ("OBJECTION: none" does not), and beats an OK elsewhere; in any other case it counts only on the first line.
- * "none": neither word was given, so nothing was judged.
+ * sentence first or puts markup around it. Read line by line; a word counts only where a line or a sentence opens:
+ * 1. a first line that is just OK settles it, whatever later lines discuss;
+ * 2. OBJECTION, in capitals or followed by punctuation, objects, unless the clause ends there with "none" or the like;
+ * 3. OK approves when nothing or punctuation other than a comma follows ("OK, let me check" is not a verdict).
+ * Everything else is "none": nothing recognisable was judged, and the caller must not report it as a check.
  */
 export function advisorVerdict(reply: string): "ok" | "objection" | "none" {
-  const text = reply.replace(/[*_`#>"“”[\]]/g, "").trim();
-  const none = String.raw`(?!\W{0,4}(?:none|no|nil)\b)`;
-  const lead = String.raw`^[^\p{L}\n]*(?:(?:my|the|final)\s+)*(?:verdict(?:\s+is)?[^\p{L}\n]*)?`;
-  if (new RegExp(`(?:${lead}|[.!?:;]\\s+)OBJECTION\\b${none}`, "mu").test(text)) return "objection";
-  if (new RegExp(`${lead}objection\\b(?=\\s*(?:[:.,\\-–—]|$))${none}`, "iu").test(text.split("\n", 1)[0])) return "objection";
-  return /(?<!\bnot )\bOK\b/.test(text) || /^\W*(?:verdict\W+)?ok\b/i.test(text) ? "ok" : "none";
+  const lines = reply.replace(/[*_`#>"“”[\]]/g, "").split("\n").map((l) => l.trim()).filter(Boolean);
+  if (/^\W*ok\W*$/i.test(lines[0] ?? "")) return "ok";
+  // The text after each place where a verdict can stand: the line's start, or after a sentence end, dash, comma or bracket.
+  const after = (word: string, flags: string) => lines.flatMap((l) =>
+    [...l.matchAll(new RegExp(`(?:^[^\\p{L}\\d]*(?:\\d+[.)]\\s*)?|[.!?:;,(|–—]\\s*|\\s-\\s+)(?:(?:my|the|final)\\s+)*(?:verdict(?:\\s+is)?[^\\p{L}\\d]*)?(${word})\\b(.*)`, flags))]
+      .map((m) => ({ word: m[1], rest: m[2] })));
+  const dismissed = /^\W*(?:none|no|nil|n\/a|resolved|considered|dropped|withdrawn)\s*(?:[.,;!)]|$)/i;
+  const objects = after("OBJECTION", "giu").some(({ word, rest }) =>
+    !dismissed.test(rest) && (word === "OBJECTION" || /^\s*(?:[:.\-–—]|$)/.test(rest)));
+  if (objects) return "objection";
+  return after("OK", "giu").some(({ word, rest }) => (word === "OK" ? /^\s*(?:[:.;!)|\-–—]|$)/ : /^\W*$/).test(rest)) ? "ok" : "none";
 }
 
 /** One of a few fixed reasons, never the raw message: it goes into the result line and the ledger. */
 function whyNotRun(message: string): string {
   if (/maximum number of turns|max_turns/i.test(message)) return "turn limit reached";
-  if (/usage limit|reached your .*limit|rate.?limit|\b429\b/i.test(message)) return "usage limit reached";
+  if (/usage limit|(?:reached|hit) your .*limit|rate.?limit/i.test(message)) return "usage limit reached";
   return "advisor call failed";
 }
 
