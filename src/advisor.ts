@@ -122,15 +122,17 @@ export function advisorVerdict(reply: string): "ok" | "objection" | "none" {
   if (lines.some((l) => alone("objection").test(l))) return "objection";
   const okFirst = /^\W*ok\W*$/i.test(lines[0] ?? "");
 
-  const settled = "fixed|resolved|considered|dropped|withdrawn|addressed";
-  const isNothing = new RegExp(`^\\W*(?:none|no|nil|n/a|${settled})(?:\\s+(?:found|remaining|left|raised))?\\s*(?:[.;!)–—]|-\\s|$)`, "i");
-  const isSettled = new RegExp(`^[^.;:]*(?<!\\b(?:not|never|nothing|isn't|wasn't)\\b[^.;:]*)\\b(?:${settled})\\b`, "i");
+  // Withdrawn only by a plain statement that it is: "is now fixed", "considered". "hasn't been addressed", "only partly
+  // fixed" and "the retry test was dropped" keep it standing.
+  const isNothing = /^\W*(?:none|no|nil|n\/a|fixed|resolved|considered|dropped|withdrawn|addressed)(?:\s+(?:found|remaining|left|raised))?\s*(?:[.;!)–—]|-\s|$)/i;
+  const isSettled = /^(?:\s+(?:considered|dropped|withdrawn|resolved|fixed|addressed)\b|[^.;:]*\b(?:is|are|was|were|has been|have been)\s+(?:(?:now|all|both|already)\s+)*(?:fixed|resolved|withdrawn|addressed)\s*(?:[.,;:)]|in\b|by\b|$))/i;
   let unexplained = false;
   for (const [n, line] of lines.entries()) {
     for (const m of line.matchAll(/\bobjections?\b/gi)) {
       // A bounded look around the word keeps a very long line cheap; the "x" stops a cut from looking like a line start.
       const before = (m.index > 60 ? "x" : "") + line.slice(Math.max(0, m.index - 60), m.index);
-      const rest = line.slice(m.index + m[0].length).slice(0, 300);
+      let rest = line.slice(m.index + m[0].length).slice(0, 300);
+      if (/^\s*:?$/.test(rest)) rest += ` ${(lines[n + 1] ?? "").slice(0, 60)}`; // "Objections:" with "- none" below it
       const reason = /^\s*(?:[:.,\-–—]|$)/.test(rest);
       if (/\b(?:no|any|without)\s+$/i.test(before) || isNothing.test(rest) || (!/^\s*[:–—-]/.test(rest) && isSettled.test(rest))) continue;
       const opens = /(?:^[^\p{L}\d]*(?:\d+[.)]\s*)?|[.!?:;,(|–—]\s*|\s-\s+)(?:(?:my|the|final)\s+)*(?:verdict(?:\s+is)?[^\p{L}\d]*)?$/iu.test(before);
@@ -140,7 +142,7 @@ export function advisorVerdict(reply: string): "ok" | "objection" | "none" {
     }
   }
   if (okFirst) return "ok";
-  return !unexplained && lines.some((l) => alone("ok").test(l) || /[.!?]\s+OK\W*$/.test(l)) ? "ok" : "none";
+  return !unexplained && lines.some((l) => !l.endsWith("?") && (alone("ok").test(l) || /[.!?]\s+OK\W*$/.test(l))) ? "ok" : "none";
 }
 
 /** One of a few fixed reasons, never the raw message: it goes into the result line and the ledger. */
