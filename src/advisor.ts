@@ -109,30 +109,44 @@ export interface Advice {
 
 /**
  * The verdict in an advisor's reply. It is asked for exactly OK or OBJECTION on the first line, but often writes a
- * sentence first or puts markup around it. Read line by line; a word counts only where a line or a sentence opens:
- * 1. a first line that is just OK settles it, whatever later lines discuss;
- * 2. OBJECTION, in capitals or followed by punctuation, objects, unless the clause ends there with "none" or the like;
- * 3. OK approves when nothing or punctuation other than a comma follows ("OK, let me check" is not a verdict).
+ * sentence first or puts markup around it. Approval is read strictly and objection broadly:
+ * 1. a line that is only OBJECTION objects, whatever stands before or after it;
+ * 2. so does OBJECTION where a line or sentence opens, unless that clause withdraws it ("none", "from round 1 is fixed");
+ * 3. any other unexplained mention of an objection leaves no verdict, unless the first line is just OK;
+ * 4. OK approves only alone on its line, or as its own sentence at the end of one ("Tests: OK" approves nothing).
  * Everything else is "none": nothing recognisable was judged, and the caller must not report it as a check.
  */
 export function advisorVerdict(reply: string): "ok" | "objection" | "none" {
   const lines = reply.replace(/[*_`#>"“”[\]]/g, "").split("\n").map((l) => l.trim()).filter(Boolean);
-  if (/^\W*ok\W*$/i.test(lines[0] ?? "")) return "ok";
-  // The text after each place where a verdict can stand: the line's start, or after a sentence end, dash, comma or bracket.
-  const after = (word: string, flags: string) => lines.flatMap((l) =>
-    [...l.matchAll(new RegExp(`(?:^[^\\p{L}\\d]*(?:\\d+[.)]\\s*)?|[.!?:;,(|–—]\\s*|\\s-\\s+)(?:(?:my|the|final)\\s+)*(?:verdict(?:\\s+is)?[^\\p{L}\\d]*)?(${word})\\b(.*)`, flags))]
-      .map((m) => ({ word: m[1], rest: m[2] })));
-  const dismissed = /^\W*(?:none|no|nil|n\/a|resolved|considered|dropped|withdrawn)\s*(?:[.,;!)]|$)/i;
-  const objects = after("OBJECTION", "giu").some(({ word, rest }) =>
-    !dismissed.test(rest) && (word === "OBJECTION" || /^\s*(?:[:.\-–—]|$)/.test(rest)));
-  if (objects) return "objection";
-  return after("OK", "giu").some(({ word, rest }) => (word === "OK" ? /^\s*(?:[:.;!)|\-–—]|$)/ : /^\W*$/).test(rest)) ? "ok" : "none";
+  const alone = (word: string) => new RegExp(`^\\W*(?:(?:my|the|final)\\s+)*(?:verdict(?:\\s+is)?\\W*)?${word}\\W*$`, "i");
+  if (lines.some((l) => alone("objection").test(l))) return "objection";
+  const okFirst = /^\W*ok\W*$/i.test(lines[0] ?? "");
+
+  const settled = "fixed|resolved|considered|dropped|withdrawn|addressed";
+  const isNothing = new RegExp(`^\\W*(?:none|no|nil|n/a|${settled})(?:\\s+(?:found|remaining|left|raised))?\\s*(?:[.;!)–—]|-\\s|$)`, "i");
+  const isSettled = new RegExp(`^[^.;:]*(?<!\\b(?:not|never|nothing|isn't|wasn't)\\b[^.;:]*)\\b(?:${settled})\\b`, "i");
+  let unexplained = false;
+  for (const [n, line] of lines.entries()) {
+    for (const m of line.matchAll(/\bobjections?\b/gi)) {
+      // A bounded look around the word keeps a very long line cheap; the "x" stops a cut from looking like a line start.
+      const before = (m.index > 60 ? "x" : "") + line.slice(Math.max(0, m.index - 60), m.index);
+      const rest = line.slice(m.index + m[0].length).slice(0, 300);
+      const reason = /^\s*(?:[:.,\-–—]|$)/.test(rest);
+      if (/\b(?:no|any|without)\s+$/i.test(before) || isNothing.test(rest) || (!/^\s*[:–—-]/.test(rest) && isSettled.test(rest))) continue;
+      const opens = /(?:^[^\p{L}\d]*(?:\d+[.)]\s*)?|[.!?:;,(|–—]\s*|\s-\s+)(?:(?:my|the|final)\s+)*(?:verdict(?:\s+is)?[^\p{L}\d]*)?$/iu.test(before);
+      const capitals = m[0] === m[0].toUpperCase();
+      if (opens && (reason || (!okFirst && (capitals || (n === 0 && !before.trim()))))) return "objection";
+      unexplained = true;
+    }
+  }
+  if (okFirst) return "ok";
+  return !unexplained && lines.some((l) => alone("ok").test(l) || /[.!?]\s+OK\W*$/.test(l)) ? "ok" : "none";
 }
 
 /** One of a few fixed reasons, never the raw message: it goes into the result line and the ledger. */
 function whyNotRun(message: string): string {
   if (/maximum number of turns|max_turns/i.test(message)) return "turn limit reached";
-  if (/usage limit|(?:reached|hit) your .*limit|rate.?limit/i.test(message)) return "usage limit reached";
+  if (/usage limit|(?:reached|hit) your .*limit|rate.?limit|→ 429:/i.test(message)) return "usage limit reached";
   return "advisor call failed";
 }
 
