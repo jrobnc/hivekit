@@ -7,7 +7,7 @@ import { join } from "path";
 // Isolate HOME before any import: the ledger path is fixed at module load.
 const home = mkdtempSync(join(tmpdir(), "hivekit-home-"));
 process.env.HOME = home;
-const { jevYesNo, maskForJev, advise, advisorObjects } = await import("../dist/advisor.js");
+const { jevYesNo, maskForJev, advise, advisorVerdict } = await import("../dist/advisor.js");
 
 // None of these cases may reach the network: each returns null before fetch.
 test("jev is off unless HIVEKIT_JEV=1, even with a key", async () => {
@@ -41,20 +41,40 @@ test("advisor can be switched off without spending", async () => {
   assert.deepEqual(await advise("plan", process.cwd(), ""), { ok: true, note: "advisor off", notRun: "switched off with HIVEKIT_ADVISOR=0" });
 });
 
-test("an objection counts wherever its line is; a reply that opens with OK is an OK", () => {
-  for (const r of [
-    "OBJECTION\n- wrong approach",
-    "objection: wrong approach",
-    "I have what I need for a verdict.\n\nOBJECTION\n- not committed",
-    "Checked the diff.\n**OBJECTION**\n- x",
-    "Done.\n## Verdict: OBJECTION\n- x",
-  ]) assert.equal(advisorObjects(r), true, r);
-  for (const r of [
-    "OK",
-    "**OK**\nNothing skipped.",
-    "OK\nObjection considered and dropped: the test exists.",
-    "Nothing further is needed. OK\n- Diff matches",
-    "Checked it all.\nThis is a note, not an objection.",
-    "",
-  ]) assert.equal(advisorObjects(r), false, r);
+test("advisorVerdict: objection, ok or none, whatever stands around the word", () => {
+  const cases = {
+    objection: [
+      "OBJECTION\n- wrong approach",
+      "objection: wrong approach",
+      "I have what I need for a verdict.\n\nOBJECTION\n- not committed",
+      "Checked the diff.\n**OBJECTION**\n- x",
+      "Done.\n## Verdict: OBJECTION\n- x",
+      "I checked the diff. OBJECTION: tests were never run.",
+      "Checked.\n- OBJECTION: x",
+      "Checked.\n1. OBJECTION x",
+      "**Verdict:** **OBJECTION**",
+      "**Verdict**: **OBJECTION**",
+      "Final verdict: OBJECTION",
+      "My verdict is OBJECTION.",
+      "❌ OBJECTION",
+      "[OBJECTION] x",
+      '"OBJECTION"',
+      "OK, I have what I need.\n\nOBJECTION\n- not committed",
+      "Agent failed (finish_length): OBJECTION\n- tests were",
+    ],
+    ok: [
+      "OK",
+      "ok",
+      "**OK**\nNothing skipped.",
+      "Verdict: OK",
+      "OK\nObjection considered and dropped: the test exists.",
+      "Nothing further is needed. OK\n- Diff matches",
+      "Checked the diff.\n\nObjection: none\n\nOK",
+      "Checked.\nOBJECTION: none. OK",
+      "Checked.\nObjection from round 1 is now fixed.\n\nOK",
+      "The work is complete.\n\nOK\n\nObjection considered: the flag is fine",
+    ],
+    none: ["", "  \n", "Let me check the diff next.", "This is a note, not an objection.", "It is not OK yet, still reading"],
+  };
+  for (const [want, replies] of Object.entries(cases)) for (const r of replies) assert.equal(advisorVerdict(r), want, r);
 });

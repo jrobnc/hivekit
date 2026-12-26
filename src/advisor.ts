@@ -108,13 +108,25 @@ export interface Advice {
 }
 
 /**
- * Did the advisor object? It is asked to put the verdict first, but often writes a sentence before it; reading only
- * the first word turned those objections into approvals. So: a reply that opens with OK is an OK, otherwise any line
- * that starts with OBJECTION (markup allowed) is an objection. In doubt this errs towards objecting.
+ * The verdict in an advisor's reply. It is asked for exactly OK or OBJECTION on the first line, but often writes a
+ * sentence before it or puts markup around it. OBJECTION in capitals counts when it opens a line or a sentence
+ * ("OBJECTION: none" does not), and beats an OK elsewhere; in any other case it counts only on the first line.
+ * "none": neither word was given, so nothing was judged.
  */
-export function advisorObjects(reply: string): boolean {
-  if (/^[\s*_#`>]*OK\b/.test(reply)) return false;
-  return /^[\s*_#`>]*(?:verdict\W{1,5})?OBJECTION\b/im.test(reply);
+export function advisorVerdict(reply: string): "ok" | "objection" | "none" {
+  const text = reply.replace(/[*_`#>"“”[\]]/g, "").trim();
+  const none = String.raw`(?!\W{0,4}(?:none|no|nil)\b)`;
+  const lead = String.raw`^[^\p{L}\n]*(?:(?:my|the|final)\s+)*(?:verdict(?:\s+is)?[^\p{L}\n]*)?`;
+  if (new RegExp(`(?:${lead}|[.!?:;]\\s+)OBJECTION\\b${none}`, "mu").test(text)) return "objection";
+  if (new RegExp(`${lead}objection\\b(?=\\s*(?:[:.,\\-–—]|$))${none}`, "iu").test(text.split("\n", 1)[0])) return "objection";
+  return /(?<!\bnot )\bOK\b/.test(text) || /^\W*(?:verdict\W+)?ok\b/i.test(text) ? "ok" : "none";
+}
+
+/** One of a few fixed reasons, never the raw message: it goes into the result line and the ledger. */
+function whyNotRun(message: string): string {
+  if (/maximum number of turns|max_turns/i.test(message)) return "turn limit reached";
+  if (/usage limit|reached your .*limit|rate.?limit|\b429\b/i.test(message)) return "usage limit reached";
+  return "advisor call failed";
 }
 
 export async function advise(checkpoint: Checkpoint, cwd: string, context: string, runId: string, escalate = false, mode: Mode = "build"): Promise<Advice> {
@@ -136,10 +148,14 @@ First line: exactly OK or OBJECTION. Then at most five short lines of reasons.
 
 ${context}`,
     });
-    return { ok: !advisorObjects(result), note: result.trim() };
+    const verdict = advisorVerdict(result);
+    if (verdict === "none") return { ok: true, note: result.trim() || "advisor gave an empty reply", notRun: "advisor gave no verdict" };
+    return { ok: verdict === "ok", note: result.trim() };
   } catch (err) {
     // An unavailable advisor must not sink the run; say so and carry on.
     const why = err instanceof Error ? err.message : String(err);
-    return { ok: true, note: `advisor unavailable: ${why}`, notRun: why };
+    // A reply that was cut off is thrown with its text; an objection in it still counts.
+    if (advisorVerdict(why) === "objection") return { ok: false, note: why };
+    return { ok: true, note: `advisor unavailable: ${why}`, notRun: whyNotRun(why) };
   }
 }

@@ -66,7 +66,7 @@ Each run creates a directory at `.hivekit/runs/<run-id>/` containing:
 
 - **`plan.md`** — The generated build plan with sprints and tasks.
 - **`progress.md`** — Sprint-by-sprint progress log.
-- **`result.json`** — Structured result with `outcome` field and metadata.
+- **`result.json`** — Structured result with `outcome` field and metadata. If `finalCheck` is present, the run passed without the advisor's final check: say so when you report it.
 
 ## Exit codes
 
