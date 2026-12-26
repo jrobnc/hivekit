@@ -186,12 +186,14 @@ export interface RunResult {
   /** Count of review dimensions that FAILED-TO-REVIEW; present only when > 0. */
   erroredDimensions?: number;
   failedToReview?: { dimension: string; error: string }[];
+  /** Present only when outcome is "passed" and the advisor's final check did not run. */
+  finalCheck?: { ran: false; reason: string };
   schemaVersion: 1;
   runId: string;
   mode: Mode;
   /** Precise terminal state — the discriminator callers should switch on. */
   outcome: RunOutcome;
-  /** Coarse verdict: "PASSED" | "FAILED" | "REVIEW_COMPLETED". Never "PASS". */
+  /** Coarse verdict: "PASSED" | "PASSED, final check not run (<reason>)" | "FAILED" | "REVIEW_COMPLETED". Never "PASS". */
   result: string;
   /** True only for outcomes that represent verified success. */
   ok: boolean;

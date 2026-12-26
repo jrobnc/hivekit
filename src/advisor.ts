@@ -3,6 +3,7 @@ import { homedir } from "os";
 import { join, dirname } from "path";
 import { runAgent, TIERS, LEDGER, positiveNumber } from "./sdk-utils.js";
 import { toolsFor } from "./trust.js";
+import { ADVISOR_OFF } from "./outcome.js";
 import type { Mode } from "./types.js";
 
 // ── Jev: cheap yes/no forks ─────────────────────────────────────────
@@ -102,10 +103,57 @@ const ASKS: Record<Checkpoint, string> = {
 export interface Advice {
   ok: boolean;
   note: string;
+  /** Why there was no check at all; `ok` is true then, but nothing was looked at. */
+  notRun?: string;
+}
+
+/**
+ * The verdict in an advisor's reply. It is asked for exactly OK or OBJECTION on the first line, but often writes a
+ * sentence first or puts markup around it. Approval is read strictly and objection broadly:
+ * 1. a line that is only OBJECTION objects, whatever stands before or after it;
+ * 2. so does OBJECTION where a line or sentence opens, unless that clause withdraws it ("none", "from round 1 is fixed");
+ * 3. any other unexplained mention of an objection leaves no verdict, unless the first line is just OK;
+ * 4. OK approves only alone on its line, or as its own sentence at the end of one ("Tests: OK" approves nothing).
+ * Everything else is "none": nothing recognisable was judged, and the caller must not report it as a check.
+ */
+export function advisorVerdict(reply: string): "ok" | "objection" | "none" {
+  const lines = reply.replace(/[*_`#>"“”[\]]/g, "").split("\n").map((l) => l.trim()).filter(Boolean);
+  const alone = (word: string) => new RegExp(`^\\W*(?:(?:my|the|final)\\s+)*(?:verdict(?:\\s+is)?\\W*)?${word}\\W*$`, "i");
+  if (lines.some((l) => alone("objection").test(l))) return "objection";
+  const okFirst = /^\W*ok\W*$/i.test(lines[0] ?? "");
+
+  // Withdrawn only by a plain statement that it is: "is now fixed", "considered". "hasn't been addressed", "only partly
+  // fixed" and "the retry test was dropped" keep it standing. An objection that opens the reply is never withdrawn this way.
+  const isNothing = /^\W*(?:none|no|nil|n\/a|fixed|resolved|considered|dropped|withdrawn|addressed)(?:\s+(?:found|remaining|left|raised))?\s*(?:[.;!)–—]|-\s|$)/i;
+  const isSettled = /^(?:\s+(?:considered|dropped|withdrawn|resolved|fixed|addressed)\b|[^.;:]*\b(?:is|are|was|were|has been|have been)\s+(?:(?:now|all|both|already)\s+)*(?:fixed|resolved|withdrawn|addressed)\s*(?:[.,;:)]|in\b|by\b|$))/i;
+  let unexplained = false;
+  for (const [n, line] of lines.entries()) {
+    for (const m of line.matchAll(/\bobjections?\b/gi)) {
+      // A bounded look around the word keeps a very long line cheap; the "x" stops a cut from looking like a line start.
+      const before = (m.index > 60 ? "x" : "") + line.slice(Math.max(0, m.index - 60), m.index);
+      let rest = line.slice(m.index + m[0].length).slice(0, 300);
+      if (/^\s*:?$/.test(rest)) rest += ` ${(lines[n + 1] ?? "").slice(0, 60)}`; // "Objections:" with "- none" below it
+      const reason = /^\s*(?:[:.,\-–—]|$)/.test(rest);
+      if (/\b(?:no|any|without)\s+$/i.test(before) || isNothing.test(rest) || ((n > 0 || before.trim()) && !/^\s*[:–—-]/.test(rest) && isSettled.test(rest))) continue;
+      const opens = /(?:^[^\p{L}\d]*(?:\d+[.)]\s*)?|[.!?:;,(|–—]\s*|\s-\s+)(?:(?:my|the|final)\s+)*(?:verdict(?:\s+is)?[^\p{L}\d]*)?$/iu.test(before);
+      const capitals = m[0] === m[0].toUpperCase();
+      if (opens && (reason || (!okFirst && (capitals || (n === 0 && !before.trim()))))) return "objection";
+      unexplained = true;
+    }
+  }
+  if (okFirst) return "ok";
+  return !unexplained && lines.some((l) => !l.endsWith("?") && (alone("ok").test(l) || /[.!?]\s+OK\W*$/.test(l))) ? "ok" : "none";
+}
+
+/** One of a few fixed reasons, never the raw message: it goes into the result line and the ledger. */
+function whyNotRun(message: string): string {
+  if (/maximum number of turns|max_turns/i.test(message)) return "turn limit reached";
+  if (/usage limit|(?:reached|hit) your .*limit|rate.?limit|→ 429:/i.test(message)) return "usage limit reached";
+  return "advisor call failed";
 }
 
 export async function advise(checkpoint: Checkpoint, cwd: string, context: string, runId: string, escalate = false, mode: Mode = "build"): Promise<Advice> {
-  if (process.env.HIVEKIT_ADVISOR === "0") return { ok: true, note: "advisor off" };
+  if (process.env.HIVEKIT_ADVISOR === "0") return { ok: true, note: "advisor off", notRun: ADVISOR_OFF };
   try {
     const { result } = await runAgent({
       ...(escalate ? TIERS.adviseEscalated : TIERS.advise), // escalated tier is chosen by the loop (index.ts), never here
@@ -123,9 +171,14 @@ First line: exactly OK or OBJECTION. Then at most five short lines of reasons.
 
 ${context}`,
     });
-    return { ok: !/^\s*OBJECTION/i.test(result), note: result.trim() };
+    const verdict = advisorVerdict(result);
+    if (verdict === "none") return { ok: true, note: result.trim() || "advisor gave an empty reply", notRun: "advisor gave no verdict" };
+    return { ok: verdict === "ok", note: result.trim() };
   } catch (err) {
     // An unavailable advisor must not sink the run; say so and carry on.
-    return { ok: true, note: `advisor unavailable: ${err instanceof Error ? err.message : err}` };
+    const why = err instanceof Error ? err.message : String(err);
+    // A reply that was cut off is thrown with its text; an objection in it still counts.
+    if (advisorVerdict(why) === "objection") return { ok: false, note: why };
+    return { ok: true, note: `advisor unavailable: ${why}`, notRun: whyNotRun(why) };
   }
 }

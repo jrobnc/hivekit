@@ -47,7 +47,7 @@ hivekit "fix all critical bugs" --mode improve --depth deep --plan .hivekit/runs
 Each run creates a directory at `.hivekit/runs/<run-id>/` containing:
 
 - **`progress.md`** — What was fixed and what remains.
-- **`result.json`** — Structured result with `outcome` field and metadata.
+- **`result.json`** — Structured result with `outcome` field and metadata. If `finalCheck` is present, the run passed without the advisor's final check: say so when you report it.
 
 ## Exit codes
 

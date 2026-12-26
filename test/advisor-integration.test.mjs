@@ -22,6 +22,7 @@ let generatorFeedbacks = [];
 let generatorTiers = [];
 let planBody = "# Test plan";
 let generatorFindings;
+let ledgerLines = [];
 let tmpDir;
 
 // ── Module mocks ───────────────────────────────────────────────────
@@ -73,7 +74,7 @@ mock.module("../dist/evaluator.js", {
 mock.module("../dist/sdk-utils.js", {
   namedExports: {
     runAgent: async () => "stubbed",
-    appendLedger: async () => {},
+    appendLedger: async (e) => { ledgerLines.push(e); },
     setLedgerAgent: () => {},
     TIERS: {
       plan: { role: "plan", effort: "high" },
@@ -84,7 +85,6 @@ mock.module("../dist/sdk-utils.js", {
       buildEscalated: { role: "build-escalated", effort: "medium" },
       adviseEscalated: { role: "advise-escalated", effort: "high" },
     },
-    appendLedger: async () => {},
     setLedgerAgent: () => {},
   },
 });
@@ -202,10 +202,12 @@ test("done objection on last round fails through outcome model (exit 2)", async 
   rmSync(tmpDir, { recursive: true, force: true });
 });
 
-test("advisor unavailable (ok: true) does not affect outcome", async () => {
+test("advisor unavailable: the outcome stands, and result, report, index and ledger say the final check did not run", async () => {
   setupTmpDir();
   setArgv();
-  adviseImpl = async () => ({ ok: true, note: "advisor unavailable: no ANTHROPIC_API_KEY" });
+  const reason = "Reached maximum number of turns (15)";
+  adviseImpl = async () => ({ ok: true, note: `advisor unavailable: ${reason}`, notRun: reason });
+  ledgerLines = [];
   evaluatorResults = [
     { scores: [{ criterion: "test", score: 90 }], status: "passed", reason: "meets_threshold", passed: true, feedback: "", report: "ok" },
   ];
@@ -217,6 +219,37 @@ test("advisor unavailable (ok: true) does not affect outcome", async () => {
   // Generator feedback should NOT contain objection text
   assert.ok(!generatorFeedbacks[0]?.includes("Advisor objection"),
     "No objection feedback when advisor is unavailable");
+  const line = `PASSED, final check not run (${reason})`;
+  const result = JSON.parse(readFileSync(join(findRunDir(), "result.json"), "utf-8"));
+  assert.equal(result.result, line);
+  assert.deepEqual(result.finalCheck, { ran: false, reason });
+  assert.equal(result.outcome, "passed", "callers switch on outcome; it keeps its known values");
+  assert.ok(readFileSync(join(findRunDir(), "report.md"), "utf-8").includes(`# HIVEKIT RESULT: ${line}\n`));
+  assert.ok(readFileSync(join(tmpDir, ".hivekit", "runs", "index.md"), "utf-8").includes(`final check not run (${reason})`));
+  const entries = ledgerLines.filter((l) => l.label === "final-check");
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].result, line);
+
+  rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test("a final check that ran leaves a plain PASSED, also when an earlier round's check did not run", async () => {
+  setupTmpDir();
+  setArgv();
+  let done = 0;
+  adviseImpl = async (checkpoint) => {
+    if (checkpoint !== "done") return { ok: true, note: "advisor unavailable: x", notRun: "x" };
+    return ++done === 1 ? { ok: false, note: "OBJECTION\nnot committed" } : { ok: true, note: "OK" };
+  };
+  const pass = { scores: [{ criterion: "test", score: 90 }], status: "passed", reason: "meets_threshold", passed: true, feedback: "", report: "ok" };
+  evaluatorResults = [pass, pass];
+  ledgerLines = [];
+
+  assert.equal(await main(), "passed");
+  const result = JSON.parse(readFileSync(join(findRunDir(), "result.json"), "utf-8"));
+  assert.equal(result.result, "PASSED");
+  assert.equal("finalCheck" in result, false);
+  assert.equal(ledgerLines.filter((l) => l.label === "final-check").length, 0);
 
   rmSync(tmpDir, { recursive: true, force: true });
 });
@@ -235,6 +268,8 @@ test("HIVEKIT_ADVISOR=0 skips all advisor and jev calls", async () => {
 
   assert.equal(outcome, "passed");
   delete process.env.HIVEKIT_ADVISOR;
+  const result = JSON.parse(readFileSync(join(findRunDir(), "result.json"), "utf-8"));
+  assert.equal(result.result, "PASSED, final check not run (switched off with HIVEKIT_ADVISOR=0)");
 
   rmSync(tmpDir, { recursive: true, force: true });
 });
