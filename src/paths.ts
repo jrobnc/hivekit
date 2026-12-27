@@ -46,6 +46,14 @@ export async function excludeFromGit(cwd: string): Promise<void> {
 /** Git's empty tree: the diff base for a repository with no commits yet. */
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
+/** The repository's top folder and the pathspec that leaves out the run artifacts under the target's `.hivekit/`. */
+export async function repoScope(cwd: string): Promise<{ toplevel: string; exclude: string }> {
+  const toplevel = (await run("git", ["rev-parse", "--show-toplevel"], { cwd })).stdout.trim();
+  const rel = relative(toplevel, await realpath(cwd)) || ".";
+  // `literal`: a directory name with glob characters (a*b, [x]) must exclude only itself.
+  return { toplevel, exclude: rel === "." ? ":(exclude,literal).hivekit" : `:(exclude,literal)${rel}/.hivekit` };
+}
+
 /**
  * A fingerprint of the target's working tree, or undefined when the target is not a git repository. Two equal
  * fingerprints mean the agents changed nothing. It covers: HEAD; `git status`; the binary-safe diff against HEAD (or
@@ -62,11 +70,7 @@ export async function treeFingerprint(cwd: string): Promise<string | undefined> 
     return undefined;
   }
   try {
-    const toplevel = (await run("git", ["rev-parse", "--show-toplevel"], { cwd })).stdout.trim();
-    const realCwd = await realpath(cwd);
-    const rel = relative(toplevel, realCwd) || ".";
-    // `literal`: a directory name with glob characters (a*b, [x]) must exclude only itself.
-    const exclude = rel === "." ? ":(exclude,literal).hivekit" : `:(exclude,literal)${rel}/.hivekit`;
+    const { toplevel, exclude } = await repoScope(cwd);
     let head = "";
     try { head = (await run("git", ["rev-parse", "HEAD"], { cwd: toplevel })).stdout.trim(); } catch { /* no commits yet */ }
     const base = head || EMPTY_TREE;
