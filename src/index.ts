@@ -31,6 +31,7 @@ import {
 } from "./outcome.js";
 import { getProvider } from "./providers/index.js";
 import { instructionChanges, instructionNotice, snapshotInstructions } from "./instructions.js";
+import { remindToCommit, uncommittedFiles } from "./commits.js";
 import { startCoverage, uncoveredFiles, COVERAGE_FILE } from "./coverage.js";
 import { resolveTurnLimits, describeTurnLimits } from "./turns.js";
 import { registerRun, unregisterRun, liveRuns, otherLiveRuns, readPressureLevel, checkAdmission, ADMISSION_EXIT_CODE } from "./registry.js";
@@ -712,6 +713,8 @@ async function main(): Promise<RunOutcome> {
 
     // Recorded before any agent runs. Review mode needs none of this: its agents cannot write and never load these files.
     const instructions = config.mode === "review" ? undefined : snapshotInstructions(config.cwd);
+    // The owner's own unfinished files: never the builder's to commit.
+    const uncommittedBefore = config.mode === "review" ? undefined : await uncommittedFiles(config.cwd);
     const checkInstructions = async (): Promise<string> => {
       if (!instructions) return "";
       ctx.instructionChanges = await instructionChanges(instructions, config.cwd, ctx.runDir);
@@ -776,6 +779,8 @@ async function main(): Promise<RunOutcome> {
       const gen = await runGenerator(ctx, evaluatorFeedback, escalateBuild ? TIERS.buildEscalated : TIERS.build);
       ctx.coverage = gen.coverage;
       failedToReview = (gen.findings ?? []).filter((f) => f.error).map((f) => ({ dimension: f.dimension, error: f.error! }));
+
+      if (config.mode !== "review") await remindToCommit(ctx, uncommittedBefore, round);
 
       // ── Phase 3: Evaluate ──────────────────────────────────────
       console.log(`\n═══ Phase 3: Evaluator (round ${round}) ═══`);

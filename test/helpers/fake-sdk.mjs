@@ -4,7 +4,7 @@
 // test/verification-boundary.test.mjs.
 //
 // Behaviour is driven by a JSON script whose path is in HIVEKIT_TEST_SDK_SCRIPT:
-//   { "calls": [ { when?, writePathPattern?, content?, writeFiles?: [{ path, content }], result, isError? }, ... ] }
+//   { "calls": [ { when?, writePathPattern?, content?, writeFiles?: [{ path, content }], git?: [[arg, ...]], result, isError? }, ... ] }
 // Entries with a `when` regex are selected by matching it against the prompt —
 // use this when call ORDER is not fixed (review mode fans out a variable number
 // of dimension agents, so index counting silently feeds the evaluator a
@@ -12,6 +12,7 @@
 // If `writePathPattern` is set, the first absolute path in the prompt matching
 // it is written with `content` — this is how the fake stands in for an agent
 // that writes plan/progress/findings/report files.
+import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 
 let callIndex = 0;
@@ -48,6 +49,9 @@ export async function* query({ prompt, options }) {
       writeFileSync(path, content ?? "", "utf-8");
     }
   }
+
+  // `git`: argument lists, run in the agent's folder: stands in for an agent that commits.
+  for (const args of entry.git ?? []) execFileSync("git", args, { cwd: options.cwd, stdio: "ignore" });
 
   yield { type: "assistant", message: { content: [] } };
   yield {

@@ -151,6 +151,16 @@ Not covered:
 
 `node test/network/isolation-live.mjs --live` checks what the agents see with real, paid model calls.
 
+### A task that asks for a commit gets one
+
+When the task says to commit ("commit on this branch"), hivekit runs `git status` after the builders finish. If new files
+are uncommitted, it starts one short agent, once per round, to commit what belongs to the task. Files that already had
+uncommitted changes before the run are named as not its own. What is still uncommitted afterwards is noted in
+`progress.md`, where the evaluator, which has no shell, can see it. The run itself never fails because of this step.
+
+It does nothing when the task says nothing about committing, says "do not commit" anywhere, or words it in a way hivekit
+does not recognise.
+
 ### Review mode is read-only
 
 In `--mode review` the planner, reviewers, evaluator and advisor get `Read/Glob/Grep` and nothing else, so a prompt injection in unfamiliar code cannot turn into code execution; hivekit saves the spec, findings and report they return. What can and cannot run on your machine in review mode:
