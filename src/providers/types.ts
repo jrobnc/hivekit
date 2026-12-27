@@ -16,6 +16,8 @@ export interface ProviderRunInput {
   maxBudgetUsd?: number;
   /** Review mode must not load the reviewed repo's settings/hooks (claude adapter). Other providers ignore it. */
   mode?: Mode;
+  /** false: start without the project's instruction files and settings, in any mode (claude adapter). */
+  projectFiles?: boolean;
   onProgress?: (indicator: string) => void;
 }
 

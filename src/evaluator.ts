@@ -7,6 +7,7 @@ import { formatCriteriaForEvaluator } from "./intent.js";
 import { hasPassAssertion } from "./outcome.js";
 import { READ_ONLY_TOOLS } from "./trust.js";
 import { coverageSection } from "./coverage.js";
+import { instructionNotice } from "./instructions.js";
 import type { RunContext, EvaluationResult, Mode, CriterionScore, CheckResult } from "./types.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -299,7 +300,8 @@ export async function runEvaluator(
   );
 
   const { result: resultText, durationMs } = await runAgent({
-    prompt,
+    prompt: ctx.instructionChanges?.length ? `${prompt}\n\n${instructionNotice(ctx.instructionChanges, runDir)}` : prompt,
+    ...(ctx.instructionChanges?.length && { projectFiles: false }),
     ...TIERS.evaluate,
     label: `evaluator-r${round}`,
     cwd: config.cwd,

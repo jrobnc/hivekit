@@ -87,6 +87,8 @@ export interface AgentOptions {
   permissionMode?: string;
   /** Run mode; review mode keeps the reviewed repo's settings/hooks out of the agent */
   mode?: Mode;
+  /** false: start without the project's instruction files and settings (they changed during the run) */
+  projectFiles?: boolean;
   maxTurns?: number;
   /** Phase name; when set, a max-turns stop throws a named cap-hit error */
   phase?: TurnPhase | "advisor";
@@ -129,6 +131,7 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
       maxTurns,
       maxBudgetUsd: positiveNumber(process.env.HIVEKIT_MAX_USD_PER_AGENT),
       mode: opts.mode,
+      projectFiles: opts.projectFiles,
       onProgress: opts.onProgress,
     });
     thrown = out.thrown;

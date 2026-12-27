@@ -32,6 +32,10 @@ export const claudeProvider: Provider = {
       // tool-search tool gone their full descriptions go into every request (measured: 140k tokens at the start
       // instead of 3k). A read-only agent gets none of them.
       ...(!input.allowedTools.includes("Write") && { mcpServers: {}, strictMcpConfig: true }),
+      // Claude keeps notes per project (its auto-memory) and starts every agent with them, whatever settingSources says.
+      // The builder works in the same project and can write them, so a checking agent starts without. `env` replaces
+      // the whole environment, hence the spread.
+      ...(!input.allowedTools.includes("Write") && { env: { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" } }),
       permissionMode: input.permissionMode as PermissionMode,
       maxTurns: input.maxTurns,
       effort: input.effort,
@@ -39,8 +43,9 @@ export const claudeProvider: Provider = {
       maxBudgetUsd: input.maxBudgetUsd,
       // SDK doc: "When omitted, all sources are loaded (matches CLI defaults)" — i.e. the reviewed repo's
       // .claude/settings.json + settings.local.json, whose hooks run shell commands. Review mode runs on
-      // unfamiliar code, so it loads the user's settings only. Conditional spread: other modes keep the key absent.
-      ...(input.mode === "review" && { settingSources: ["user"] as SettingSource[] }),
+      // unfamiliar code, so it loads the user's settings only. The same for a checking agent when those
+      // files changed during the run (src/instructions.ts). Conditional spread: otherwise the key stays absent.
+      ...((input.mode === "review" || input.projectFiles === false) && { settingSources: ["user"] as SettingSource[] }),
     };
 
     let result = "";

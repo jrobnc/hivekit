@@ -12,7 +12,7 @@
 // If `writePathPattern` is set, the first absolute path in the prompt matching
 // it is written with `content` — this is how the fake stands in for an agent
 // that writes plan/progress/findings/report files.
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 
 let callIndex = 0;
 
@@ -22,7 +22,9 @@ function loadScript() {
   return JSON.parse(readFileSync(path, "utf-8"));
 }
 
-export async function* query({ prompt }) {
+export async function* query({ prompt, options }) {
+  // HIVEKIT_TEST_SDK_LOG: one JSON line per call, for tests about what an agent is started with.
+  if (process.env.HIVEKIT_TEST_SDK_LOG) appendFileSync(process.env.HIVEKIT_TEST_SDK_LOG, JSON.stringify({ prompt: String(prompt), settingSources: options?.settingSources }) + "\n");
   const script = loadScript();
   const byPrompt = script.calls.find(
     (c) => c.when && new RegExp(c.when).test(String(prompt))

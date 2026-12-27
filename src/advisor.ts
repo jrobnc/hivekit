@@ -152,7 +152,7 @@ function whyNotRun(message: string): string {
   return "advisor call failed";
 }
 
-export async function advise(checkpoint: Checkpoint, cwd: string, context: string, runId: string, escalate = false, mode: Mode = "build"): Promise<Advice> {
+export async function advise(checkpoint: Checkpoint, cwd: string, context: string, runId: string, escalate = false, mode: Mode = "build", instructionNotice = ""): Promise<Advice> {
   if (process.env.HIVEKIT_ADVISOR === "0") return { ok: true, note: "advisor off", notRun: ADVISOR_OFF };
   try {
     const { result } = await runAgent({
@@ -162,6 +162,7 @@ export async function advise(checkpoint: Checkpoint, cwd: string, context: strin
       phase: "advisor",
       cwd,
       mode,
+      ...(instructionNotice && { projectFiles: false }),
       allowedTools: toolsFor(mode, ["Read", "Glob", "Grep", "Bash"]),
       maxTurns: 15,
       prompt: `You are a silent advisor on a Planner -> Generator -> Evaluator run. ${ASKS[checkpoint]}
@@ -169,7 +170,7 @@ export async function advise(checkpoint: Checkpoint, cwd: string, context: strin
 You never write or edit files. Speak only if something is actually wrong.
 First line: exactly OK or OBJECTION. Then at most five short lines of reasons.
 
-${context}`,
+${context}${instructionNotice && `\n\n${instructionNotice}`}`,
     });
     const verdict = advisorVerdict(result);
     if (verdict === "none") return { ok: true, note: result.trim() || "advisor gave an empty reply", notRun: "advisor gave no verdict" };

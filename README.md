@@ -127,6 +127,30 @@ Before any agent starts, hivekit lists the files that changed since the main bra
 
 With nothing to compare (not a git repository, no main branch, nothing changed) the whole codebase is reviewed as before, and the result says why there was no list. The evaluator may remove a finding only when the diff proves it wrong; everything else it could not confirm is listed as unverified.
 
+### The builder does not instruct its own checkers
+
+The evaluator and the advisor are fresh agents: they never see the builder's conversation, and they start without the notes Claude keeps per project (its auto-memory). In build and improve mode they do start with the project's instruction files (`CLAUDE.md`, `AGENTS.md` and the like), because those hold the rules to judge by, and the evaluator reads the plan and the builder's progress notes. So they are independent of the author's conversation, not of the project's instructions.
+
+hivekit records those files before the first agent runs, and looks again right before each check:
+
+- in every folder of the target except `node_modules`, `.git` and `.hivekit`, and in the folders above it;
+- with the rules, skills, agents, commands and hooks in each `.claude` there, except the one in your home folder and by-products of running them (`__pycache__`, `*.pyc`, `*.log`, `node_modules`; a `.md` file always counts);
+- the settings in the target's own `.claude`, and `.claude/settings.local.json` at the top of its checkout and in the repository's main checkout (for a bare repository or a submodule, in the git folder). Approving a permission for good in another session there counts as a change.
+
+A target with more than 100,000 folders can't be looked through completely, so it always counts as changed.
+
+If one is different, the evaluator and the advisor start without the project's files. They get the names, and copies of the texts from the start of the run (not of settings, `CLAUDE.local.md`, or files over 256 KB). The report and `result.json` (`instructionFilesChanged`) name every file that was different at any look.
+
+Not covered:
+
+- files that an instruction file imports, and scripts that a hook in the settings runs from somewhere else, such as `.claude/scripts`;
+- folders behind a link that leaves the repository, except a linked `.claude`;
+- a process the builder leaves running that writes after the look;
+- your own user-level files;
+- what an earlier run left behind: it is the starting version of the next one.
+
+`node test/network/isolation-live.mjs --live` checks what the agents see with real, paid model calls.
+
 ### Review mode is read-only
 
 In `--mode review` the planner, reviewers, evaluator and advisor get `Read/Glob/Grep` and nothing else, so a prompt injection in unfamiliar code cannot turn into code execution; hivekit saves the spec, findings and report they return. What can and cannot run on your machine in review mode:

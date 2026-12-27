@@ -14,8 +14,8 @@ mock.module("@anthropic-ai/claude-agent-sdk", {
 });
 const { claudeProvider } = await import("../../dist/providers/claude.js");
 
-const run = (allowedTools, mode) =>
-  claudeProvider.run({ prompt: "p", model: "m", cwd: ".", allowedTools, permissionMode: "acceptEdits", maxTurns: 1, mode });
+const run = (allowedTools, mode, extra) =>
+  claudeProvider.run({ prompt: "p", model: "m", cwd: ".", allowedTools, permissionMode: "acceptEdits", maxTurns: 1, mode, ...extra });
 
 test("claude adapter: a list without Write becomes the hard tool set", async () => {
   await run(["Read", "Glob", "Grep"]);
@@ -27,6 +27,8 @@ test("claude adapter: a read-only agent loads none of the user's connected servi
     await run(tools, mode);
     assert.equal(seen.at(-1).strictMcpConfig, true, `${tools} in ${mode}`);
     assert.deepEqual(seen.at(-1).mcpServers, {});
+    assert.equal(seen.at(-1).env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, "1", "nor the notes Claude keeps for the project");
+    assert.equal(seen.at(-1).env.PATH, process.env.PATH, "env replaces the environment, so it must hold all of it");
   }
 });
 
@@ -35,6 +37,7 @@ test("claude adapter: writers keep the SDK default tool set and their connected 
   assert.equal(seen.at(-1).tools, undefined);
   assert.equal("strictMcpConfig" in seen.at(-1), false);
   assert.equal("mcpServers" in seen.at(-1), false);
+  assert.equal("env" in seen.at(-1), false);
 });
 
 test("claude adapter: review mode loads user settings only; other modes leave settingSources absent", async () => {
@@ -42,6 +45,15 @@ test("claude adapter: review mode loads user settings only; other modes leave se
   assert.deepEqual(seen.at(-1).settingSources, ["user"]);
   for (const mode of ["build", "improve", undefined]) {
     await run(["Read"], mode);
+    assert.equal("settingSources" in seen.at(-1), false, `mode ${mode}`);
+  }
+});
+
+test("claude adapter: projectFiles false leaves the project's files out in every mode", async () => {
+  for (const mode of ["build", "improve", undefined]) {
+    await run(["Read"], mode, { projectFiles: false });
+    assert.deepEqual(seen.at(-1).settingSources, ["user"], `mode ${mode}`);
+    await run(["Read"], mode, { projectFiles: true });
     assert.equal("settingSources" in seen.at(-1), false, `mode ${mode}`);
   }
 });
