@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { asksForCommit, commitPrompt, remindToCommit, uncommitted } from "../dist/commits.js";
@@ -47,7 +47,7 @@ function repo(name = "repo") {
 
 test("uncommitted: names changed, staged, deleted and untracked files, not ignored ones or the run's folder", async () => {
   const { cwd } = repo();
-  assert.deepEqual(await uncommitted(cwd), { toplevel: git(cwd, "rev-parse", "--show-toplevel"), files: [], present: [], staged: false, midway: false, onBranch: true });
+  assert.deepEqual(await uncommitted(cwd), { toplevel: git(cwd, "rev-parse", "--show-toplevel"), files: [], stamps: {}, staged: false, midway: false, onBranch: true });
   for (const d of ["ignored", ".hivekit/runs", "new dir"]) mkdirSync(join(cwd, d), { recursive: true });
   for (const f of ["ignored/x", ".hivekit/runs/r", "new dir/ü \"q\".txt", "staged.txt"]) writeFileSync(join(cwd, f), "x");
   assert.equal((await uncommitted(cwd)).staged, false);
@@ -93,11 +93,11 @@ test("commitPrompt: quotes file names, caps the list and names the owner's own f
 const PASS = "EVALUATION: PASS\n| Criterion | Score | Assessment |\n|--|--|--|\n| Completion | 95/100 | ok |\n| Quality | 90/100 | ok |\n| Safety | 100/100 | ok |\n| Restraint | 90/100 | ok |";
 
 /** A real run. The builder writes app.js; `reminder` is what the commit agent does, if it is started. `setup` prepares the owner's repository. */
-function run(task, reminder, { setup, extra = [], mode = "improve", evals = [PASS] } = {}) {
+function run(task, reminder, { setup, builderGit, extra = [], mode = "improve", evals = [PASS] } = {}) {
   const { dir, cwd } = repo(), log = join(dir, "calls.jsonl"), plan = join(dir, "plan.md"), script = join(dir, "script.json");
   setup?.(cwd);
   writeFileSync(plan, "# Spec\n\n## One\nDo it.\n");
-  const build = { writePathPattern: "progress(-\\d+)?\\.md", content: "done\n", writeFiles: [{ path: join(cwd, "app.js"), content: "1\n" }], result: "done" };
+  const build = { writePathPattern: "progress(-\\d+)?\\.md", content: "done\n", writeFiles: [{ path: join(cwd, "app.js"), content: "1\n" }], git: builderGit, result: "done" };
   // In order: builder, reminder (when one is expected), evaluator, per round.
   const calls = evals.flatMap((result, i) => [i && mode === "build" ? { result: "done" } : build, ...(reminder ? [[reminder].flat()[i] ?? reminder] : []), { result }]);
   writeFileSync(script, JSON.stringify({ calls }));
@@ -159,21 +159,49 @@ test("E2E: files the owner had staged, a merge under way, no branch or very many
     assert.equal(r.code, 0, r.out);
     assert.deepEqual(r.order, ["builder", "evaluator"]);
     assert.match(r.progress, why);
+    assert.match(r.progress, /not a fault in the work/);
     assert.match(r.progress, /- "app\.js"/);
     assert.equal(git(r.cwd, "log", "-1", "--format=%s"), "start");
   }
 });
 
-test("remindToCommit: a renamed file with the owner's edits is not committed, a deletion of the owner's changes nothing", async () => {
-  const { dir, cwd } = repo();
-  writeFileSync(join(cwd, "gone.txt"), "x"); git(cwd, "add", "."); git(cwd, "commit", "-qm", "two");
-  renameSync(join(cwd, "gone.txt"), join(dir, "gone.txt")); // the owner's deletion, before the run
-  writeFileSync(join(cwd, "a.txt"), "the owner's edit\n");
-  const start = await uncommitted(cwd);
-  assert.deepEqual([start.files, start.present], [["a.txt", "gone.txt"], ["a.txt"]]);
-  renameSync(join(cwd, "a.txt"), join(cwd, "b.txt")); // the builder's rename
-  await remindToCommit({ config: { cwd, task: ASK, mode: "build" }, runDir: dir, runId: "t" }, start, 1);
-  assert.match(readFileSync(join(dir, "progress.md"), "utf-8"), /gone or renamed \("a\.txt"\)[^]*- "b\.txt"/);
+test("remindToCommit: no commit once a file with the owner's edits was renamed, changed or deleted", async () => {
+  const cases = {
+    renamed: (cwd) => renameSync(join(cwd, "a.txt"), join(cwd, "b.txt")),
+    "code moved out, old file kept": (cwd) => { writeFileSync(join(cwd, "b.txt"), "the owner's edit\n"); writeFileSync(join(cwd, "a.txt"), "see b.txt\n"); },
+    "same size": (cwd) => { writeFileSync(join(cwd, "b.txt"), "x"); writeFileSync(join(cwd, "a.txt"), "THE OWNER'S EDIT\n"); utimesSync(join(cwd, "a.txt"), 1, 1); },
+    "deletion restored": (cwd) => { writeFileSync(join(cwd, "b.txt"), "x"); writeFileSync(join(cwd, "gone.txt"), "back"); },
+  };
+  for (const [name, builder] of Object.entries(cases)) {
+    const { dir, cwd } = repo();
+    writeFileSync(join(cwd, "gone.txt"), "x"); git(cwd, "add", "."); git(cwd, "commit", "-qm", "two");
+    renameSync(join(cwd, "gone.txt"), join(dir, "gone.txt")); // the owner's deletion, before the run
+    writeFileSync(join(cwd, "a.txt"), "the owner's edit\n");
+    const start = await uncommitted(cwd);
+    assert.deepEqual(start.files, ["a.txt", "gone.txt"]);
+    assert.equal(start.stamps["gone.txt"], "");
+    builder(cwd);
+    await remindToCommit({ config: { cwd, task: ASK, mode: "build" }, runDir: dir, runId: "t" }, start, 1);
+    const progress = readFileSync(join(dir, "progress.md"), "utf-8");
+    assert.match(progress, /changed, renamed or deleted during the run \("(a|gone)\.txt"\)[^]*not a fault in the work[^]*- "b\.txt"/, name);
+  }
+});
+
+test("E2E: the owner's untouched edit and deletion do not stop the reminder, and neither does a builder that stages its work", () => {
+  const r = run(ASK, COMMIT, { builderGit: [["add", "app.js"]], setup: (cwd) => {
+    writeFileSync(join(cwd, "gone.txt"), "x"); git(cwd, "add", "."); git(cwd, "commit", "-qm", "two");
+    renameSync(join(cwd, "gone.txt"), join(cwd, "..", "gone.txt")); writeFileSync(join(cwd, "a.txt"), "the owner's edit\n");
+  } });
+  assert.deepEqual(r.order, ["builder", "reminder", "evaluator"], r.out);
+  assert.equal(git(r.cwd, "show", "--format=", "--name-only", "HEAD"), "app.js");
+  assert.doesNotMatch(r.progress, /HiveKit note/);
+});
+
+test("E2E: improve mode starts progress.md afresh, so a later round never points to an earlier note", () => {
+  const FAIL = "EVALUATION: FAIL\nSCORES:\n- Completion: 40/100\n\nREQUIRED FIXES:\n1. Not done.";
+  const r = run(ASK, [{ result: "left it" }, COMMIT], { evals: [FAIL, PASS] });
+  assert.deepEqual(r.order, ["builder", "reminder", "evaluator", "builder", "reminder", "evaluator"], r.out);
+  assert.doesNotMatch(r.progress, /HiveKit note/);
 });
 
 test("E2E: the reminder comes before the check commands, so their by-products are not offered for commit", () => {

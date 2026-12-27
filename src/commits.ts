@@ -1,4 +1,4 @@
-import { existsSync } from "fs";
+import { existsSync, lstatSync } from "fs";
 import { appendFile } from "fs/promises";
 import { join, resolve } from "path";
 import { git, repoScope } from "./paths.js";
@@ -23,8 +23,8 @@ export interface Uncommitted {
   /** The repository's top folder; `files` are relative to it. */
   toplevel: string;
   files: string[];
-  /** Those of `files` that exist on disk (the others are deletions). */
-  present: string[];
+  /** Size and time of change per file in `files`; "" for one that is not on disk (a deletion). */
+  stamps: Record<string, string>;
   /** Something is staged. */
   staged: boolean;
   /** A merge, rebase, cherry-pick, revert or bisect is under way. */
@@ -32,6 +32,11 @@ export interface Uncommitted {
   /** A branch is checked out; without one a commit would belong to nothing. */
   onBranch: boolean;
 }
+
+const stamp = (path: string): string => {
+  const st = lstatSync(path, { throwIfNoEntry: false });
+  return st ? `${st.size}:${st.mtimeMs}` : "";
+};
 
 /** Changed and untracked files, without ignored ones and the run's own folder; undefined when git cannot tell. */
 export async function uncommitted(cwd: string): Promise<Uncommitted | undefined> {
@@ -47,7 +52,7 @@ export async function uncommitted(cwd: string): Promise<Uncommitted | undefined>
       toplevel,
       onBranch,
       files,
-      present: files.filter((f) => existsSync(resolve(toplevel, f))),
+      stamps: Object.fromEntries(files.map((f) => [f, stamp(resolve(toplevel, f))])),
       staged: entries.some((e) => !" ?".includes(e[0])),
       midway: paths.some((p) => existsSync(resolve(toplevel, p))),
     };
@@ -70,19 +75,20 @@ export function commitPrompt(ctx: RunContext, toplevel: string, files: string[],
     list(files),
     "Look at `git status` and `git diff`, then commit what belongs to the task on the current branch, following the task's own rules for commits. Name the files both times: `git --literal-pathspecs add -- <files>`, then `git --literal-pathspecs commit -m <message> -- <files>` (the old name of a renamed file goes only into the second). Never `git add -A`, `git commit -a` or a commit without file names.",
     "Don't change or delete any file, don't push, and don't switch branches or rewrite existing commits. Leave by-products of builds and tests uncommitted. If a commit hook refuses, don't bypass it: stop and say what it said.",
-    ...(before.length ? ["These files already had uncommitted changes before this run. They are not yours, so leave them alone:\n" + list(before, MAX_OWN)] : []),
+    ...(before.length ? ["These files already had uncommitted changes before this run. They are not yours, so leave them alone, and leave a new file uncommitted if it holds a copy of their changes:\n" + list(before, MAX_OWN)] : []),
     `End with one line per file you left uncommitted, and why.\n\n## Task\n\n${ctx.intent?.raw ?? ctx.config.task}`,
   ].join("\n\n");
 }
 
 /** Why no agent may commit here, or undefined: the owner's own unfinished work must not end up in the commit. */
-function hold(start: Uncommitted, now: Uncommitted, gone: string[]): string | undefined {
+function hold(start: Uncommitted, now: Uncommitted): string | undefined {
   if (now.midway) return "a merge, rebase, cherry-pick, revert or bisect is under way";
   if (!now.onBranch) return "no branch is checked out";
   if (start.staged) return "files were already staged before the run";
   if (start.files.length > MAX_OWN) return `more than ${MAX_OWN} files had uncommitted changes before the run`;
-  // Renamed, most likely: the new file would carry the owner's edits into the commit.
-  if (gone.length) return `a file with earlier uncommitted changes is gone or renamed (${JSON.stringify(gone[0])})`;
+  // Renamed, or code moved out of it: a new file may carry the owner's edits into the commit.
+  const touched = start.files.find((f) => stamp(resolve(start.toplevel, f)) !== start.stamps[f]);
+  if (touched) return `a file with earlier uncommitted changes was changed, renamed or deleted during the run (${JSON.stringify(touched)})`;
   return undefined;
 }
 
@@ -95,7 +101,6 @@ export async function remindToCommit(ctx: RunContext, start: Uncommitted | undef
   const { config } = ctx;
   if (!start || !asksForCommit(ctx.intent?.raw ?? config.task)) return;
   const known = new Set(start.files);
-  const gone = () => start.present.filter((f) => !existsSync(resolve(start.toplevel, f)));
   const left = async () => {
     const now = await uncommitted(config.cwd);
     return now && { ...now, files: now.files.filter((f) => !known.has(f)) };
@@ -104,7 +109,7 @@ export async function remindToCommit(ctx: RunContext, start: Uncommitted | undef
   try {
     let now = await left();
     let failed = false;
-    const held = now && hold(start, now, gone());
+    const held = now && hold(start, now);
     if (now?.files.length && held) console.log(`[commit] the task asks for a commit, but hivekit leaves it alone: ${held}`);
     else if (now?.files.length) {
       console.log(`[commit] the task asks for a commit; ${now.files.length} file(s) are uncommitted, reminding the builder once`);
@@ -129,7 +134,7 @@ export async function remindToCommit(ctx: RunContext, start: Uncommitted | undef
     }
     if (now?.files.length) {
       ctx.commitNoted = config.mode === "build"; // improve mode rewrites progress.md every round
-      const why = held ? `hivekit asked nobody to commit these files, because ${held}` : `${failed ? "the agent that should commit them stopped early, and" : "after one reminder"} these files are still uncommitted. They may be by-products that do not belong in a commit`;
+      const why = held ? `hivekit asked nobody to commit these files, because ${held}. The missing commit is hivekit's decision, not a fault in the work` : `${failed ? "the agent that should commit them stopped early, and" : "after one reminder"} these files are still uncommitted. They may be by-products that do not belong in a commit`;
       await note(`the task asks for a commit; ${why}.\n\n${list(now.files)}${known.size ? "\n\nFiles that already had uncommitted changes before the run are not listed." : ""}`);
     } else if (now && ctx.commitNoted) {
       ctx.commitNoted = false;
