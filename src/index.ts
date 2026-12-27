@@ -29,7 +29,7 @@ import {
   indexStatusFor,
   isSuccessOutcome,
 } from "./outcome.js";
-import { getProvider } from "./providers/index.js";
+import { checkProviders, modelFor } from "./providers/index.js";
 import { instructionChanges, instructionNotice, snapshotInstructions } from "./instructions.js";
 import { remindToCommit, uncommitted } from "./commits.js";
 import { startCoverage, uncoveredFiles, COVERAGE_FILE } from "./coverage.js";
@@ -338,6 +338,15 @@ Commands:
   status, --status                 Print live runs + memory pressure as one JSON line, then exit
 
 Environment:
+  HIVEKIT_PROVIDER                 claude (default), openai-compatible or command
+  HIVEKIT_PROVIDER_PLAN            Override the planner provider
+  HIVEKIT_PROVIDER_BUILD           Override the build and improve provider
+  HIVEKIT_PROVIDER_REVIEW          Override the review agents' provider
+  HIVEKIT_PROVIDER_EVALUATE        Override the evaluator provider
+  HIVEKIT_PROVIDER_ADVISE          Override the advisor provider
+  HIVEKIT_PROVIDER_CONFIG          JSON config path for openai-compatible
+  HIVEKIT_COMMAND                  Absolute executable path for command (unavailable in review mode)
+  HIVEKIT_COMMAND_TIMEOUT_MINUTES  Time limit per command call (default: 45, no turn cap)
   HIVEKIT_MAX_RUNS                 Max concurrent hivekit runs on this machine (default: 2; a 2nd run needs normal memory pressure)
   HIVEKIT_MAX_AGENTS               Max parallel agents per phase (default: 3; 1 under memory pressure)
   HIVEKIT_RUNS_DIR                 Run registry directory (default: ~/.hivekit/runs)
@@ -642,7 +651,7 @@ async function main(): Promise<RunOutcome> {
   }
 
   // Fail before any phase on a bad provider config; there is no fallback to another provider.
-  try { getProvider(); } catch (err) { console.error(`Error: ${err instanceof Error ? err.message : err}`); process.exit(1); }
+  try { checkProviders(config); } catch (err) { console.error(`Error: ${err instanceof Error ? err.message : err}`); process.exit(1); }
 
   // Refuse before the banner/initRun so a refused run leaves no run dir, registry entry, or agent.
   const admission = checkAdmission(liveRuns(), readPressureLevel());
@@ -775,7 +784,7 @@ async function main(): Promise<RunOutcome> {
       // A round that was not accepted (evaluator failed it, or it passed and the advisor objected) is the evidence to
       // escalate; an evaluator error is noise, not evidence, so the next build stays on the base tier.
       const escalateBuild = round > 1 && lastEvaluation?.status !== "errored";
-      if (escalateBuild) console.log(`[tier] generator escalates to ${getProvider().modelFor(TIERS.buildEscalated.role)}: round ${round - 1} was not accepted`);
+      if (escalateBuild) console.log(`[tier] generator escalates to ${modelFor(TIERS.buildEscalated.role)}: round ${round - 1} was not accepted`);
       const gen = await runGenerator(ctx, evaluatorFeedback, escalateBuild ? TIERS.buildEscalated : TIERS.build);
       ctx.coverage = gen.coverage;
       failedToReview = (gen.findings ?? []).filter((f) => f.error).map((f) => ({ dimension: f.dimension, error: f.error! }));
@@ -822,7 +831,7 @@ async function main(): Promise<RunOutcome> {
       finalCheckNotRun = config.mode === "review" ? "review mode has none" : advised ? undefined : ADVISOR_OFF;
       if (evaluation.status === "passed" && advised) {
         console.log("\n═══ Advisor: done check ═══");
-        if (highStakes) console.log(`[tier] advisor done check escalates to ${getProvider().modelFor(TIERS.adviseEscalated.role)}: Stakes: high declared`);
+        if (highStakes) console.log(`[tier] advisor done check escalates to ${modelFor(TIERS.adviseEscalated.role)}: Stakes: high declared`);
         const a = await advise("done", config.cwd, `${runContext}\nReport: ${join(ctx.runDir, "report.md")}`, ctx.runId, highStakes, config.mode, await checkInstructions());
         await writeFile(join(ctx.runDir, `advisor-done-r${round}.md`), a.note + "\n", "utf-8");
         if (!a.ok) {
@@ -887,7 +896,7 @@ async function main(): Promise<RunOutcome> {
         console.log(`[jev] same failure twice: ${same === null ? "unsure, escalating" : same}`);
         if (same !== false) {
           // Same failure twice on the cheaper tiers: escalate the advisor.
-          console.log(`[tier] advisor stuck check escalates to ${getProvider().modelFor(TIERS.adviseEscalated.role)}: same failure twice on the cheaper tiers`);
+          console.log(`[tier] advisor stuck check escalates to ${modelFor(TIERS.adviseEscalated.role)}: same failure twice on the cheaper tiers`);
           const a = await advise("stuck", config.cwd, `${runContext}\nLatest evaluator feedback:\n${evaluation.feedback}`, ctx.runId, true, config.mode, await checkInstructions());
           await writeFile(join(ctx.runDir, `advisor-stuck-r${round}.md`), a.note + "\n", "utf-8");
           evaluatorFeedback += `\n\nAdvisor on the repeated failure:\n${a.note}`;

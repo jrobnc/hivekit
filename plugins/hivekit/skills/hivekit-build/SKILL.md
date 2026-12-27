@@ -98,9 +98,8 @@ See [HIVE_SPEC.md](../../../../docs/HIVE_SPEC.md) for the full specification. Us
 ## Prerequisites
 
 - Requires macOS or Linux (the launcher is a bash script).
-- `ANTHROPIC_API_KEY` must be set (Codex does not have Claude Code OAuth).
-- `HARNESS_ALLOW_API_KEY=1` must be set.
-- To run on a non-Claude provider, set `HIVEKIT_PROVIDER` and `HIVEKIT_PROVIDER_CONFIG` (see README → Providers).
+- Phases using `claude` require an OAuth login or both `ANTHROPIC_API_KEY` and `HARNESS_ALLOW_API_KEY=1` for metered billing.
+- Use `HIVEKIT_PROVIDER=openai-compatible` with `HIVEKIT_PROVIDER_CONFIG` or `HIVEKIT_PROVIDER=command` with `HIVEKIT_COMMAND` set to a trusted executable’s absolute path. See README → Providers for per-phase settings.
 - The `hivekit` CLI must be installed from GitHub:
 
   ```sh

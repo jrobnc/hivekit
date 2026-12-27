@@ -332,7 +332,37 @@ A top-of-file `delete process.env.ANTHROPIC_API_KEY` would be too late — ES mo
 
 ## Providers
 
-By default every agent runs on Claude through your Max OAuth login, never API billing. An optional second provider, `openai-compatible`, lets the same HIVE.md build run on OpenAI, OpenRouter, Ollama or LM Studio:
+The default provider is `claude`, using your Max OAuth login. Set `HIVEKIT_PROVIDER` for the whole run or override individual phases with `HIVEKIT_PROVIDER_PLAN`, `HIVEKIT_PROVIDER_BUILD`, `HIVEKIT_PROVIDER_REVIEW`, `HIVEKIT_PROVIDER_EVALUATE` and `HIVEKIT_PROVIDER_ADVISE`. An empty override uses the default. Improve agents use the build setting. Escalated builds and advisor checks keep their phase's provider.
+
+hivekit checks the provider choices before planning and never retries on a different provider. The launcher checks for a Claude token only when a phase selects `claude`.
+
+### `command`
+
+Set `HIVEKIT_COMMAND` to the absolute path of an executable you trust. For example, to send just the build and evaluation phases to it, run
+
+```bash
+HIVEKIT_COMMAND=/opt/bin/my-agent HIVEKIT_PROVIDER_BUILD=command HIVEKIT_PROVIDER_EVALUATE=command hivekit --intent HIVE.md
+```
+
+For each agent call hivekit starts the executable directly, without a shell, in the project's working directory.
+
+```text
+<command> <read-only|write> <cwd> <prompt-file> <answer-file>
+```
+
+Read the full prompt from the prompt file, write the final answer to the answer file and exit with code 0. The prompt may also ask for project files or progress notes. hivekit returns the answer unchanged, ignores stdout and removes the private temporary directory after each call. A missing or blank answer, nonzero exit or signal fails the call. Errors include up to the last 300 characters of stderr.
+
+`HIVEKIT_ROLE` gives the command the exact role, including `build-escalated` and `advise-escalated`, so it can choose a model. The child environment excludes `ANTHROPIC_*`, `CLAUDE_CODE_OAUTH_TOKEN` and `HIVEKIT_COMMAND_*`.
+
+**hivekit does not sandbox the command.** It passes `write` when the agent has Write or Edit and `read-only` otherwise. The command must enforce that restriction itself. The commit reminder has Bash but neither of them, so its call is `read-only`: a command that enforces this cannot commit, and the run reports the files as uncommitted. Claude's tool permissions do not carry over. The provider refuses review mode and any call that must exclude project instruction files because they changed during the run.
+
+When the command exits, hivekit stops whatever it left running in its process group.
+
+Turn caps do not apply. Each call has a 45-minute limit by default. On timeout hivekit sends SIGTERM to the process group, then SIGKILL after 10 seconds if needed. The ledger records `command` as the provider and the role as the model. Turns, tokens and cost are unknown and recorded as zero. Setting `HIVEKIT_MAX_USD_PER_AGENT` stops the run because hivekit cannot enforce it.
+
+### `openai-compatible`
+
+To use a compatible chat completions endpoint, supply a JSON configuration file.
 
 ```bash
 HIVEKIT_PROVIDER=openai-compatible HIVEKIT_PROVIDER_CONFIG=./provider.json hivekit
@@ -355,8 +385,11 @@ HIVEKIT_PROVIDER=openai-compatible HIVEKIT_PROVIDER_CONFIG=./provider.json hivek
 - Only `frontier` and `workhorse` exist; unknown keys are rejected. Planner, evaluator and advisor use `frontier`; generator and review agents use `workhorse`, except that escalated generator rounds and the escalated advisor use `frontier`.
 - Agents get Read, Glob, Grep, Bash, Write and Edit through `POST {baseUrl}/chat/completions` tool calling. Turn caps apply as usual. Read/Write/Edit/Glob/Grep are confined to the run's cwd (symlinks are not resolved); Bash is not sandboxed. Bash runs without `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_*` or the `apiKeyEnv` variable, defaults to a 120 s timeout and is capped at 600 s. Each request times out after `timeoutMs` (default 300000).
 - The API key is read from the env var named in `apiKeyEnv` (omit it for local servers), sent only as a bearer header; error messages include the status and at most 200 chars of the response body (with the key redacted), never headers or the URL query.
-- **Max by default:** the launcher strips `ANTHROPIC_API_KEY` unless `HARNESS_ALLOW_API_KEY=1` is set, and reads the Keychain token only when the provider is `claude`.
 - `HIVEKIT_MAX_USD_PER_AGENT` with `openai-compatible` requires a `pricesUsdPerMTok` entry for every model in use (`frontier` and `workhorse`); otherwise the run stops before any phase. Prices stay optional when the cap is unset.
+
+### Provider errors and billing
+
+- **Max by default:** the launcher strips `ANTHROPIC_API_KEY` unless `HARNESS_ALLOW_API_KEY=1` is set.
 - **No fallback:** a missing or invalid config file stops the run before any phase. A provider error fails that agent call; for the advisor it is reported as "advisor unavailable" and the run continues. If that was the final check, the run ends as `PASSED, final check not run (<reason>)` in the result line, `result.json` (`result` and `finalCheck`), the report banner, the index and the ledger; `outcome` stays `passed`. The same goes for an advisor reply without a verdict, and for a defaulted or inferred review that passes (review mode has no final check). hivekit never retries on another provider.
 - Each ledger line records the `provider`.
 
@@ -402,8 +435,16 @@ Read by the launcher (`bin/hivekit`, and its `bin/harness` alias) and the runtim
 | `HARNESS_ALLOW_API_KEY` | any non-empty value | unset | Opts out of that strip for one run: `ANTHROPIC_API_KEY` is passed through (metered API billing) and the launcher prints a warning to stderr. |
 | `HARNESS_DEBUG` | any non-empty value | unset | Per-message agent tracing — logs `[agent] msg#N type=…` to stderr for every SDK message, in every phase. |
 | `HIVEKIT_ALLOW_NO_TOKEN` | any non-empty value | unset | Skips the launcher's no-OAuth-token check (tests/CI only). `--validate` never needs a token. |
-| `HIVEKIT_PROVIDER` | `claude`, `openai-compatible` | `claude` | Which provider runs the agents; see [Providers](#providers). Unknown values fail the run. |
+| `HIVEKIT_PROVIDER` | `claude`, `openai-compatible`, `command` | `claude` | Default [provider](#providers). Unknown values fail the run. |
+| `HIVEKIT_PROVIDER_PLAN` | provider name | `HIVEKIT_PROVIDER` | Planner. |
+| `HIVEKIT_PROVIDER_BUILD` | provider name | `HIVEKIT_PROVIDER` | Build and improve agents, including escalations. |
+| `HIVEKIT_PROVIDER_REVIEW` | provider name | `HIVEKIT_PROVIDER` | Review agents. Review mode excludes `command`. |
+| `HIVEKIT_PROVIDER_EVALUATE` | provider name | `HIVEKIT_PROVIDER` | Evaluator. |
+| `HIVEKIT_PROVIDER_ADVISE` | provider name | `HIVEKIT_PROVIDER` | Advisor, including escalations. |
 | `HIVEKIT_PROVIDER_CONFIG` | file path | unset | JSON config, required for `openai-compatible`. |
+| `HIVEKIT_COMMAND` | absolute executable path | unset | Required for the [command provider](#command). |
+| `HIVEKIT_COMMAND_TIMEOUT_MINUTES` | positive number | `45` | Time limit per command call. Fractional minutes are allowed. |
+| `HIVEKIT_ROLE` | agent role | set by hivekit | Passed to the command on each call. |
 | `HIVEKIT_LANE` | string | `""` | Written to every ledger line as `lane`, so spend can be grouped. |
 | `HIVEKIT_ADVISOR` | `0` to disable | enabled | Controls the advisor checkpoints (plan, stuck, done). Set to `0` to skip all advisor and Jev calls. |
 | `HIVEKIT_*_TURNS`, `HIVEKIT_MAX_TURNS` | integer | unset | Per-phase and global turn caps; see [Turn limits](#turn-limits). |

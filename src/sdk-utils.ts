@@ -112,8 +112,8 @@ export interface AgentResult {
  * Abstracts away the SDK message stream into a simple async function.
  */
 export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
-  const provider = getProvider();
   const role = opts.role ?? "build";
+  const provider = getProvider(process.env, role);
   const model = provider.name === "claude" && opts.model ? opts.model : provider.modelFor(role);
   const maxTurns = opts.maxTurns ?? 30;
 
@@ -171,7 +171,7 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
 
   const thrownMsg = thrown === undefined ? undefined : (thrown as Error)?.message ?? String(thrown);
   const capHit = subtype === "error_max_turns" || /maximum number of turns/i.test(thrownMsg ?? (isError ? result : ""));
-  if (capHit && opts.phase && opts.phase !== "advisor") {
+  if (provider.name !== "command" && capHit && opts.phase && opts.phase !== "advisor") {
     throw new Error(turnCapMessage(opts.phase, maxTurns, opts.phase === "planner" ? opts.specPaths : undefined));
   }
   if (thrown !== undefined) throw thrown;
