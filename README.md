@@ -356,6 +356,8 @@ Read the full prompt from the prompt file, write the final answer to the answer 
 
 **hivekit does not sandbox the command.** It passes `write` when the agent has Write or Edit and `read-only` otherwise. The command must enforce that restriction itself. The commit reminder has Bash but neither of them, so its call is `read-only`: a command that enforces this cannot commit, and the run reports the files as uncommitted. Claude's tool permissions do not carry over. The provider refuses review mode and any call that must exclude project instruction files because they changed during the run.
 
+When the command exits, hivekit stops whatever it left running in its process group.
+
 Turn caps do not apply. Each call has a 45-minute limit by default. On timeout hivekit sends SIGTERM to the process group, then SIGKILL after 10 seconds if needed. The ledger records `command` as the provider and the role as the model. Turns, tokens and cost are unknown and recorded as zero. Setting `HIVEKIT_MAX_USD_PER_AGENT` stops the run because hivekit cannot enforce it.
 
 ### `openai-compatible`

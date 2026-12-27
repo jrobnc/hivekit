@@ -249,7 +249,7 @@ function family(t) {
 }
 
 async function until(check, message) {
-  const end = Date.now() + 5000;
+  const end = Date.now() + 15_000;
   while (!check()) {
     if (Date.now() >= end) assert.fail(message);
     await delay(20);
@@ -267,21 +267,46 @@ async function assertStopped(f) {
   assert.equal(existsSync(dirname(lines(f.seen)[0].args[2])), false);
 }
 
-test("timeout sends TERM to the group and kills a surviving grandchild after ten seconds", { timeout: 20_000 }, async (t) => {
+test("timeout sends TERM to the group and kills a surviving grandchild after ten seconds", { timeout: 40_000 }, async (t) => {
   const f = family(t);
-  const p = getProvider({ ...f.env, HIVEKIT_COMMAND_TIMEOUT_MINUTES: "0.02" });
+  const p = getProvider({ ...f.env, HIVEKIT_COMMAND_TIMEOUT_MINUTES: "0.05" });
   const start = Date.now();
-  await assert.rejects(p.run({ cwd: f.cwd, model: "build", prompt: "wait", allowedTools: [] }), /timed out after 0\.02 minutes[\s\S]*waiting/);
+  await assert.rejects(p.run({ cwd: f.cwd, model: "build", prompt: "wait", allowedTools: [] }), /timed out after 0\.05 minutes[\s\S]*waiting/);
   assert.equal(readFileSync(join(f.cwd, "term"), "utf8"), "received");
-  assert.ok(Date.now() - start >= 11_000, "must allow ten seconds after SIGTERM");
+  assert.ok(Date.now() - start >= 13_000, "must allow ten seconds after SIGTERM");
   await assertStopped(f);
 });
+
+// Both keep stderr open after the command has exited. One stays in its group, the other leaves it.
+for (const detached of [false, true]) {
+  test(`a background process holding stderr ${detached ? "outside" : "inside"} the group does not delay or fail the call`, { timeout: 40_000 }, async (t) => {
+    const f = fixture(`
+      const held = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 35000)"],
+        { stdio: ["ignore", "ignore", "inherit"], detached: ${detached} });
+      held.unref();
+      fs.writeFileSync("pid", String(held.pid));
+      fs.writeSync(2, "last words");
+      if (text === "fail") process.exit(4);
+      fs.writeFileSync(answer, "finished");
+    `);
+    const pid = () => Number(readFileSync(join(f.cwd, "pid"), "utf8"));
+    const stop = () => { try { process.kill(pid(), "SIGKILL"); } catch { /* already gone */ } };
+    t.after(stop);
+    const p = getProvider({ ...f.env, HIVEKIT_COMMAND_TIMEOUT_MINUTES: "0.5" });
+    const input = { cwd: f.cwd, model: "build", allowedTools: [] };
+    const start = Date.now();
+    assert.equal((await p.run({ ...input, prompt: "go" })).result, "finished");
+    if (detached) stop(); else await assertStopped({ ...f, pid });
+    await assert.rejects(p.run({ ...input, prompt: "fail" }), /exit code 4\nstderr: last words/);
+    assert.ok(Date.now() - start < 25_000, "must not wait for the time limit");
+  });
+}
 
 for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) {
   test(`CLI ${signal} removes the command folder and stops its process group`, async (t) => {
     const f = family(t);
     const cliProcess = spawn(process.execPath, [...cli, "--mode", "build", "build something"], {
-      cwd: f.cwd, env: f.env, stdio: "ignore", timeout: 12_000, killSignal: "SIGKILL",
+      cwd: f.cwd, env: f.env, stdio: "ignore", timeout: 30_000, killSignal: "SIGKILL",
     });
     t.after(() => { if (cliProcess.exitCode === null) cliProcess.kill("SIGKILL"); });
     const exit = once(cliProcess, "exit");

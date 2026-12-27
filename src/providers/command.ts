@@ -4,6 +4,7 @@ import { once } from "events";
 import { accessSync, constants, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { isAbsolute, join, resolve } from "path";
+import { setTimeout as delay } from "timers/promises";
 import { childEnv } from "./tools.js";
 import type { Provider, ProviderRunInput } from "./types.js";
 
@@ -78,9 +79,10 @@ function onShutdown(pid: number, dir: string): () => void {
   };
 }
 
-function timeLimit(pid: number, minutes: number, closePipe: () => void) {
+function timeLimit(pid: number, minutes: number) {
   let timer: NodeJS.Timeout;
-  let stopped: Promise<void> | undefined;
+  let expired = false;
+  let killed = false;
   const deadline = Date.now() + minutes * 60_000;
   const schedule = () => {
     const remaining = deadline - Date.now();
@@ -88,21 +90,20 @@ function timeLimit(pid: number, minutes: number, closePipe: () => void) {
       timer = setTimeout(schedule, Math.min(remaining, 2 ** 31 - 1));
       return;
     }
+    expired = true;
     signalGroup(pid, "SIGTERM");
-    stopped = new Promise<void>((done) => {
-      timer = setTimeout(() => {
-        signalGroup(pid, "SIGKILL");
-        closePipe();
-        done();
-      }, 10_000);
-    });
+    timer = setTimeout(() => {
+      killed = true;
+      signalGroup(pid, "SIGKILL");
+    }, 10_000);
   };
   schedule();
   return {
+    /** Call it once the command has exited: the rest of its group still gets the full ten seconds after SIGTERM. */
     async timedOut() {
-      // The leader can close its pipes while a grandchild ignores SIGTERM.
-      if (stopped && signalGroup(pid, 0)) await stopped;
-      return !!stopped;
+      while (expired && !killed && signalGroup(pid, 0)) await delay(100);
+      clearTimeout(timer);
+      return expired;
     },
     cancel: () => clearTimeout(timer),
   };
@@ -125,10 +126,18 @@ async function runCommand(command: string, input: ProviderRunInput, dir: string,
   const failed = (reason: string) => new Error(`command ${reason}${stderr ? `\nstderr: ${stderr}` : ""}`);
 
   const removeHooks = onShutdown(child.pid!, dir);
-  const limit = timeLimit(child.pid!, minutes, () => pipe.destroy());
+  const limit = timeLimit(child.pid!, minutes);
+  const closed = new Promise<void>((done) => child.once("close", () => done()));
   try {
-    const [code, signal] = await once(child, "close");
-    if (await limit.timedOut()) throw failed(`timed out after ${minutes} minutes`);
+    // Not "close": a background process that inherited stderr would hold it back until the time limit.
+    const [code, signal] = await once(child, "exit");
+    const timedOut = await limit.timedOut();
+    signalGroup(child.pid!, "SIGKILL"); // whatever the command left running ends with the call
+    // One that left the group can still hold stderr; the last lines get a second to arrive.
+    const drain = setTimeout(() => pipe.destroy(), 1000);
+    await closed;
+    clearTimeout(drain);
+    if (timedOut) throw failed(`timed out after ${minutes} minutes`);
     if (signal) throw failed(`killed by signal ${signal}`);
     if (code !== 0) throw failed(`failed with exit code ${code}`);
     let result: string;

@@ -291,6 +291,8 @@ test("bin/hivekit checks the Keychain and fails closed if a single phase uses cl
   assert.equal(ok.status, 0, ok.stderr);
   assert.doesNotMatch(ok.stdout, /kc-secret/);
   assert.equal(runLauncherNoToken(env, { args: ["build something", "--name", "status"] }).status, 3);
+  assert.equal(runLauncherNoToken(env, { args: ["status"] }).status, 0);
+  assert.equal(runLauncherNoToken(env, { args: ["build something", "--status"] }).status, 0);
 });
 
 test("bin/hivekit treats an empty phase override as the default provider", () => {
