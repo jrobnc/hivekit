@@ -112,6 +112,8 @@ export interface RunContext {
   instructionChanges?: InstructionChange[];
   /** Every file that differed at any check, also when a later round put it back. */
   instructionFilesSeen?: Set<string>;
+  /** progress.md holds a note about uncommitted files (commits.ts); a later round that has none left says so. */
+  commitNoted?: boolean;
 }
 
 export interface CoverageFile {

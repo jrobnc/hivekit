@@ -153,13 +153,15 @@ Not covered:
 
 ### A task that asks for a commit gets one
 
-When the task says to commit ("commit on this branch"), hivekit runs `git status` after the builders finish. If new files
-are uncommitted, it starts one short agent, once per round, to commit what belongs to the task. Files that already had
-uncommitted changes before the run are named as not its own. What is still uncommitted afterwards is noted in
-`progress.md`, where the evaluator, which has no shell, can see it. The run itself never fails because of this step.
+When the task says "commit on this branch", "commit your work", "commit your changes", "commit everything" or "commit
+locally", hivekit runs `git status` after the builders finish. If new files are uncommitted, it starts one short agent,
+once per round, to commit what belongs to the task. Files that already had uncommitted changes before the run are named to
+that agent as not its own. New files still uncommitted afterwards are noted in `progress.md`, where the evaluator, which has
+no shell, can see them. The run itself never fails because of this step.
 
-It does nothing when the task says nothing about committing, says "do not commit" anywhere, or words it in a way hivekit
-does not recognise.
+Other wordings do nothing, and neither does a task with a "no" or "never" in front of any mention of a commit, in the same
+sentence or list. When files were already staged before the run, or a merge or rebase is under way, hivekit starts no
+agent and only writes the note.
 
 ### Review mode is read-only
 

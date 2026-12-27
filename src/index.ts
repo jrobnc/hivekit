@@ -31,7 +31,7 @@ import {
 } from "./outcome.js";
 import { getProvider } from "./providers/index.js";
 import { instructionChanges, instructionNotice, snapshotInstructions } from "./instructions.js";
-import { remindToCommit, uncommittedFiles } from "./commits.js";
+import { remindToCommit, uncommitted } from "./commits.js";
 import { startCoverage, uncoveredFiles, COVERAGE_FILE } from "./coverage.js";
 import { resolveTurnLimits, describeTurnLimits } from "./turns.js";
 import { registerRun, unregisterRun, liveRuns, otherLiveRuns, readPressureLevel, checkAdmission, ADMISSION_EXIT_CODE } from "./registry.js";
@@ -714,7 +714,7 @@ async function main(): Promise<RunOutcome> {
     // Recorded before any agent runs. Review mode needs none of this: its agents cannot write and never load these files.
     const instructions = config.mode === "review" ? undefined : snapshotInstructions(config.cwd);
     // The owner's own unfinished files: never the builder's to commit.
-    const uncommittedBefore = config.mode === "review" ? undefined : await uncommittedFiles(config.cwd);
+    const uncommittedBefore = config.mode === "review" ? undefined : await uncommitted(config.cwd);
     const checkInstructions = async (): Promise<string> => {
       if (!instructions) return "";
       ctx.instructionChanges = await instructionChanges(instructions, config.cwd, ctx.runDir);
