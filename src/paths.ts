@@ -5,8 +5,11 @@ import { promisify } from "util";
 
 const exec = promisify(execFile);
 /** Every git call ignores a user's GIT_LITERAL_PATHSPECS=1, which would switch off the `:(exclude)` magic below. */
-const run = (file: string, args: string[], opts: { cwd: string; maxBuffer?: number }) =>
-  exec(file, args, { ...opts, env: { ...process.env, GIT_LITERAL_PATHSPECS: "0" } });
+const run = (file: string, args: string[], opts: { cwd: string; maxBuffer?: number; env?: Record<string, string> }) =>
+  exec(file, args, { ...opts, env: { ...process.env, ...opts.env, GIT_LITERAL_PATHSPECS: "0" } });
+
+/** Run git in `opts.cwd`; rejects on a non-zero exit (the exit code is `err.code`). */
+export const git = (args: string[], opts: { cwd: string; maxBuffer?: number; env?: Record<string, string> }) => run("git", args, opts);
 
 /**
  * Where a run's artifacts live in the target project: `<cwd>/.hivekit/runs/`.

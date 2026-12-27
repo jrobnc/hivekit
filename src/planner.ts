@@ -4,6 +4,7 @@ import { fileURLToPath } from "url";
 import { runAgent, fillTemplate, loadPrinciples, TIERS } from "./sdk-utils.js";
 import { resolveTurnLimits } from "./turns.js";
 import { toolsFor } from "./trust.js";
+import { coverageSection } from "./coverage.js";
 import type { RunContext, PlannerOutput } from "./types.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -24,6 +25,7 @@ export async function runPlanner(ctx: RunContext): Promise<PlannerOutput> {
     planPath,
     runId,
     principles: await loadPrinciples(),
+    ...(config.mode === "review" && { changedFiles: coverageSection(ctx.coverage, runDir, "planner") }),
   });
 
   const limits = resolveTurnLimits(config);

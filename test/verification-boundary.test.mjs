@@ -744,3 +744,50 @@ test("E2E: --check together with --intent exits 1", () => {
   assert.equal(run.code, 1);
   assert.match(run.stderr, /--check adds checks to a task-string run/);
 });
+
+// ── Review mode: every changed file must be accounted for ──
+
+/** Two changed files on a branch; every scripted reviewer returns `coverage`. */
+function coverageRun(coverage, extra = [], first = []) {
+  const ws = makeWorkspace();
+  const g = (...a) => {
+    const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { cwd: ws.repo, encoding: "utf-8" });
+    assert.equal(r.status, 0, r.stderr);
+  };
+  g("init", "-q", "-b", "main"); g("add", "-A"); g("commit", "-qm", "first", "--allow-empty"); g("checkout", "-qb", "work");
+  writeFileSync(join(ws.repo, "one.txt"), "1\n"); writeFileSync(join(ws.repo, "two.txt"), "2\n");
+  const script = reviewScriptFor(FAILING_EVAL);
+  script.calls[0].content = JSON.stringify({ findings: [], coverage });
+  script.calls.unshift(...first);
+  const run = runCli(ws, script, extra, { argv: ["review the change", "--mode", "review"] });
+  return { run, art: runArtifacts(ws) };
+}
+
+test("E2E: a review that accounts for every changed file completes, even with no findings", () => {
+  const { run, art } = coverageRun([{ file: "one.txt", status: "reviewed" }, { file: "two.txt", status: "skipped", reason: "fixture" }]);
+  assert.equal(run.code, 0, run.stdout + run.stderr);
+  assert.deepEqual(art.result.coverage, { base: "main", changed: 2, reviewed: 1, skipped: ["two.txt"], uncovered: [], path: "coverage.json" });
+});
+
+test("E2E: a small clean change completes when only the owners account for it", () => {
+  // Two files, five reviewers: three own nothing and have nothing to say.
+  const only = (dim, file) => ({ when: `findings/${dim}\\.json`, writePathPattern: `findings/${dim}\\.json`, content: JSON.stringify({ findings: [], coverage: [{ file, status: "reviewed" }] }), result: "done" });
+  const { run, art } = coverageRun([], [], [only("architecture", "one.txt"), only("security", "two.txt")]);
+  assert.equal(run.code, 0, run.stdout + run.stderr);
+  assert.deepEqual(art.result.coverage.uncovered, []);
+});
+
+test("E2E: a changed file nobody accounted for makes the review fail and names the file", () => {
+  const { run, art } = coverageRun([{ file: "one.txt", status: "reviewed" }]);
+  assert.equal(run.code, 4, run.stdout + run.stderr);
+  assert.equal(art.result.outcome, "errored");
+  assert.equal(art.result.ok, false);
+  assert.deepEqual(art.result.coverage.uncovered, ["two.txt"]);
+  assert.match(art.report, /NOT COVERED \(1\):\*\* "two\.txt"/);
+});
+
+test("E2E: an unusable --base stops the review instead of reviewing without a list", () => {
+  const { run, art } = coverageRun([], ["--base", "no-such-ref"]);
+  assert.equal(run.code, 1, run.stdout + run.stderr);
+  assert.match(art.result.error, /--base no-such-ref: no such commit/);
+});

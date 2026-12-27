@@ -6,6 +6,7 @@ import { resolveTurnLimits } from "./turns.js";
 import { formatCriteriaForEvaluator } from "./intent.js";
 import { hasPassAssertion } from "./outcome.js";
 import { READ_ONLY_TOOLS } from "./trust.js";
+import { coverageSection } from "./coverage.js";
 import type { RunContext, EvaluationResult, Mode, CriterionScore, CheckResult } from "./types.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -290,6 +291,7 @@ export async function runEvaluator(
     progressPath,
     principles: await loadPrinciples(),
     successCriteria: formatCriteriaForEvaluator(ctx.intent, checks, ctx.checksNotRun),
+    ...(config.mode === "review" && { changes: coverageSection(ctx.coverage, runDir, "evaluator") }),
   });
 
   console.log(

@@ -8,6 +8,7 @@ import { resolveTurnLimits } from "./turns.js";
 import { toolsFor } from "./trust.js";
 import { agentBudget } from "./registry.js";
 import { treeFingerprint } from "./paths.js";
+import { assignCoverage, coverageSection, finishCoverage, mayFindNothing } from "./coverage.js";
 import type {
   RunContext,
   GeneratorOutput,
@@ -80,6 +81,7 @@ async function runReviewGenerators(
   await mkdir(findingsDir, { recursive: true });
 
   const dimensions = REVIEW_DIMENSIONS[config.depth];
+  if (ctx.coverage) ctx.coverage = await assignCoverage(ctx.coverage, dimensions, runDir);
   const principles = await loadPrinciples();
   console.log(
     `[generator] Launching ${dimensions.length} review agents in parallel...`
@@ -88,6 +90,7 @@ async function runReviewGenerators(
   async function runOneDimension(dim: string): Promise<DimensionFindings> {
     const findingsPath = join(findingsDir, `${dim}.json`);
     const prompt = fillTemplate(template, {
+      changedFiles: coverageSection(ctx.coverage, runDir, "reviewer"), // first: it carries {{dimension}} itself
       dimension: dim,
       dimensionDescription: DIMENSION_DESCRIPTIONS[dim] ?? dim,
       dimensionFocus: `Focus on ${dim} aspects of the codebase.`,
@@ -140,7 +143,7 @@ async function runReviewGenerators(
     const batchResults = await Promise.all(batch.map(runOneDimension));
     results.push(...batchResults);
   }
-  const emptyCount = results.filter(r => !r.error && r.findings.length === 0).length;
+  const emptyCount = results.filter((r, i) => !r.error && r.findings.length === 0 && !mayFindNothing(ctx.coverage, r, dimensions[i]!, config.cwd)).length;
   if (emptyCount > 0) {
     console.warn(`[generator] WARNING: ${emptyCount}/${results.length} review agents returned empty findings`);
   }
@@ -350,7 +353,8 @@ export async function runGenerator(
   switch (config.mode) {
     case "review": {
       const findings = await runReviewGenerators(ctx, template);
-      return { mode: "review", findings };
+      const coverage = ctx.coverage && await finishCoverage(ctx.coverage, findings, config.cwd, ctx.runDir);
+      return { mode: "review", findings, coverage };
     }
     case "build": {
       await runBuildGenerator(tier, ctx, template);

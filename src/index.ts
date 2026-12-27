@@ -30,6 +30,7 @@ import {
   isSuccessOutcome,
 } from "./outcome.js";
 import { getProvider } from "./providers/index.js";
+import { startCoverage, uncoveredFiles, COVERAGE_FILE } from "./coverage.js";
 import { resolveTurnLimits, describeTurnLimits } from "./turns.js";
 import { registerRun, unregisterRun, liveRuns, otherLiveRuns, readPressureLevel, checkAdmission, ADMISSION_EXIT_CODE } from "./registry.js";
 import type {
@@ -42,6 +43,8 @@ import type {
   AgentDef,
   EvaluationResult,
   RunOutcome,
+  RunResult,
+  Coverage,
   CheckResult,
 } from "./types.js";
 
@@ -81,6 +84,7 @@ function parseArgs(argv: string[]): HarnessConfig {
   let json = false;
   let emitYaml = false;
   const checks: string[] = [];
+  let base: string | undefined;
   let maxTurns: number | undefined;
   const turns: Partial<Record<TurnPhase, number>> = {};
   let explicitMode = false;
@@ -159,6 +163,9 @@ function parseArgs(argv: string[]): HarnessConfig {
       case "--check":
         checks.push(nextArg("--check"));
         break;
+      case "--base":
+        base = nextArg("--base");
+        break;
       case "--yaml":
         emitYaml = true;
         break;
@@ -215,6 +222,11 @@ function parseArgs(argv: string[]): HarnessConfig {
     }
   }
 
+  if (base !== undefined && mode !== "review") {
+    console.error("Error: --base only works in review mode");
+    process.exit(1);
+  }
+
   return {
     task,
     mode,
@@ -231,6 +243,7 @@ function parseArgs(argv: string[]): HarnessConfig {
     validateOnly,
     json,
     checks,
+    base,
     emitYaml,
     maxTurns,
     turns,
@@ -310,6 +323,7 @@ Options:
   --validate                       With --agent: validate only, no run
   --json                           With --agent --validate: print the result as one JSON object
   --check <cmd>                    Add an [auto] check to a task-string run (repeatable; not with --intent)
+  --base <ref>                     Review mode: compare with this ref to list the changed files (default: main branch)
   --yaml                           Also emit a structured intent.yaml alongside the markdown (opt-in)
   --max-turns <N>                  Max turns for every phase (overridden per phase below)
   --planner-turns <N>              Planner turns (default: 60 + 1/spec path, max 150)
@@ -478,6 +492,7 @@ async function finalizeRun(
     agent: config.agentName,
     failedToReview: args.failedToReview,
     finalCheckNotRun: args.finalCheckNotRun,
+    coverage: coverageSummary(ctx.coverage),
     autoChecks: args.checks?.length
       ? { total: args.checks.length, failed: args.checks.filter(isFailedCheck).map((c) => c.index), path: `checks-round-${args.checksRound}.json`, ...orphaned }
       : undefined,
@@ -550,6 +565,8 @@ async function finalizeRun(
     `Evaluator: ${result.evaluator.status} (${result.evaluator.reason}) — round ${args.roundsRun}/${config.maxEvalRounds}`
   );
   if (args.error) console.log(`Error:   ${args.error}`);
+  const uncovered = uncoveredFiles(ctx.coverage);
+  if (uncovered.length) console.log(`NOT COVERED: ${uncovered.length} changed file(s), see ${join(runDir, COVERAGE_FILE)}`);
   for (const d of args.failedToReview ?? []) console.log(`FAILED-TO-REVIEW: ${d.dimension} (${d.error})`);
   console.log(`Report:  ${reportPath}`);
   console.log(`Result JSON: ${resultPath}`);
@@ -557,6 +574,14 @@ async function finalizeRun(
   if (args.evaluation) printScorecard(args.evaluation.scores);
 
   return args.outcome;
+}
+
+/** The result.json view of coverage.json. */
+function coverageSummary(c: Coverage | undefined): RunResult["coverage"] {
+  if (!c) return undefined;
+  if (c.notApplicable) return { notApplicable: c.notApplicable };
+  const count = (s: string) => c.files.filter((f) => f.status === s).length;
+  return { base: c.base, changed: c.files.length, reviewed: count("reviewed"), skipped: c.files.filter((f) => f.status === "skipped").map((f) => f.file), uncovered: uncoveredFiles(c), path: COVERAGE_FILE };
 }
 
 /** --validate output: text or one JSON object, and the exit code. */
@@ -676,6 +701,13 @@ async function main(): Promise<RunOutcome> {
   let failedToReview: { dimension: string; error: string }[] = [];
 
   try {
+    if (config.mode === "review") {
+      ctx.coverage = await startCoverage(config.cwd, ctx.runDir, config.base);
+      console.log(ctx.coverage.notApplicable
+        ? `[coverage] no list of changed files: ${ctx.coverage.notApplicable}`
+        : `[coverage] ${ctx.coverage.files.length} changed file(s) since ${ctx.coverage.base}; each must end as reviewed or skipped with a reason`);
+    }
+
     // ── Phase 1: Planning ────────────────────────────────────────
     let plan: { planPath: string; planContent: string };
 
@@ -730,6 +762,7 @@ async function main(): Promise<RunOutcome> {
       const escalateBuild = round > 1 && lastEvaluation?.status !== "errored";
       if (escalateBuild) console.log(`[tier] generator escalates to ${getProvider().modelFor(TIERS.buildEscalated.role)}: round ${round - 1} was not accepted`);
       const gen = await runGenerator(ctx, evaluatorFeedback, escalateBuild ? TIERS.buildEscalated : TIERS.build);
+      ctx.coverage = gen.coverage;
       failedToReview = (gen.findings ?? []).filter((f) => f.error).map((f) => ({ dimension: f.dimension, error: f.error! }));
 
       // ── Phase 3: Evaluate ──────────────────────────────────────
@@ -808,6 +841,7 @@ async function main(): Promise<RunOutcome> {
             roundsRun: round,
             maxRounds: config.maxEvalRounds,
             erroredDimensions: failedToReview.length,
+            uncoveredFiles: uncoveredFiles(ctx.coverage).length,
           }),
           evaluation,
           roundsRun: round,
@@ -865,6 +899,7 @@ async function main(): Promise<RunOutcome> {
         roundsRun: round,
         maxRounds: config.maxEvalRounds,
         erroredDimensions: failedToReview.length,
+        uncoveredFiles: uncoveredFiles(ctx.coverage).length,
       }),
       evaluation: lastEvaluation,
       roundsRun: round,
