@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assignCoverage, startCoverage, settleCoverage, uncoveredFiles, mayFindNothing, coverageSection } from "../dist/coverage.js";
@@ -175,6 +175,24 @@ test("a commit undone in the working tree and committed files under .hivekit are
   mkdirSync(join(cwd, ".hivekit")); writeFileSync(join(cwd, ".hivekit", "policy.md"), "x\n"); writeFileSync(join(cwd, "a.txt"), "two\n");
   g(cwd, "add", "-A"); g(cwd, "commit", "-qm", "both"); writeFileSync(join(cwd, "a.txt"), "one\n");
   assert.deepEqual(names(await startCoverage(cwd, tmp("run"))), [".hivekit/policy.md", "a.txt"]);
+});
+
+test("an untracked node_modules or link to a folder is not a change; other links and tracked ones are", async () => {
+  const cwd = repo(), elsewhere = tmp("elsewhere");
+  writeFileSync(join(elsewhere, "f.txt"), "x\n"); writeFileSync(join(cwd, ".gitignore"), "node_modules/\n");
+  symlinkSync(elsewhere, join(cwd, "node_modules")); symlinkSync(elsewhere, join(cwd, "linked"));
+  symlinkSync(join(elsewhere, "f.txt"), join(cwd, "file-link")); symlinkSync("nowhere", join(cwd, "broken-link"));
+  mkdirSync(join(cwd, "pkg", "my_node_modules"), { recursive: true }); writeFileSync(join(cwd, "pkg", "my_node_modules", "a.js"), "x\n");
+  symlinkSync(elsewhere, join(cwd, "added")); g(cwd, "add", "added");
+  assert.deepEqual(names(await startCoverage(cwd, tmp("run"))), [".gitignore", "added", "broken-link", "file-link", "pkg/my_node_modules/a.js"]);
+  rmSync(join(cwd, ".gitignore")); unlinkSync(join(cwd, "node_modules"));
+  mkdirSync(join(cwd, "node_modules")); for (let i = 0; i < 201; i++) writeFileSync(join(cwd, "node_modules", `${i}.js`), "x\n");
+  assert.deepEqual(names(await startCoverage(cwd, tmp("run"))), ["added", "broken-link", "file-link", "pkg/my_node_modules/a.js"], "and it doesn't fold the other files");
+});
+
+test("only a linked node_modules: nothing changed", async () => {
+  const cwd = repo(); symlinkSync(tmp("elsewhere"), join(cwd, "node_modules"));
+  assert.match((await startCoverage(cwd, tmp("run"))).notApplicable, /nothing changed/);
 });
 
 test("thousands of loose files become one entry per new folder", async () => {
