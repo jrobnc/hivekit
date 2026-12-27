@@ -96,7 +96,9 @@ export async function startCoverage(cwd: string, runDir: string, base?: string):
     list(["ls-files", "-v", "-s", "-z", ...scope]),
   ]);
   // Thousands of loose files (data, images): one entry per new folder.
-  const loose = untracked.length > MAX_LOOSE ? await list([...others, "--directory", "--no-empty-directory", ...notOurs]) : untracked;
+  const own = (files: string[]) => files.filter((file) => !installed(file, cwd));
+  const single = own(untracked);
+  const loose = single.length > MAX_LOOSE ? own(await list([...others, "--directory", "--no-empty-directory", ...notOurs])) : single;
   const files = [...new Set([...now, ...committed, ...loose, ...index.flatMap((l) => notCompared(l, cwd))])].sort();
   if (files.length === 0) return done({ base: name, notApplicable: `nothing changed since ${name}`, files: [] });
   await git([...diff, `--output=${join(runDir, DIFF_FILE)}`, from, ...scope], opts);
@@ -106,6 +108,24 @@ export async function startCoverage(cwd: string, runDir: string, base?: string):
 const MAX_LOOSE = 200;
 
 const onDisk = (p: string) => lstatSync(p, { throwIfNoEntry: false }) !== undefined;
+
+/**
+ * Untracked, but nobody's work: node_modules, and links to a folder, which hold nothing of their own. A worktree often has
+ * both in one, and an ignore rule `node_modules/` does not match a link. A review must not depend on somebody skipping it.
+ */
+function installed(file: string, cwd: string): boolean {
+  if (/(?:^|\/)node_modules(?:\/|$)/.test(file)) return true;
+  const path = join(cwd, file);
+  return lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true && isFolder(path);
+}
+
+function isFolder(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false; // broken, or a loop: stays on the list
+  }
+}
 
 /**
  * What git leaves out of the comparison: files marked assume-unchanged (lower-case tag) or skip-worktree ("S"; a sparse
