@@ -104,6 +104,8 @@ export interface OutcomeInput {
   maxRounds: number;
   /** Review dimensions that FAILED-TO-REVIEW; any > 0 is never a success. */
   erroredDimensions?: number;
+  /** Changed files no reviewer accounted for; any > 0 is never a success. */
+  uncoveredFiles?: number;
 }
 
 /**
@@ -120,6 +122,9 @@ export function decideOutcome(input: OutcomeInput): RunOutcome {
 
   // A review dimension that could not be read is an unverified review, in every mode.
   if ((input.erroredDimensions ?? 0) > 0) return "errored";
+
+  // The same for a changed file nobody accounted for: the review is incomplete.
+  if ((input.uncoveredFiles ?? 0) > 0) return "errored";
 
   // Review mode's evaluator scores the *subject under review*, not hivekit's
   // own work: a low score means "this codebase has problems", which is a
@@ -224,6 +229,7 @@ export interface ResultInput {
   failedToReview?: { dimension: string; error: string }[];
   /** Why the advisor's final check did not run; only used on a "passed" outcome. */
   finalCheckNotRun?: string;
+  coverage?: RunResult["coverage"];
   autoChecks?: RunResult["autoChecks"];
   autoChecksNotRun?: RunResult["autoChecksNotRun"];
   timestamp?: string;
@@ -258,6 +264,7 @@ export function buildRunResult(input: ResultInput): RunResult {
     result.finalCheck = { ran: false, reason };
     result.result = `${result.result}, final check not run (${reason})`;
   }
+  if (input.coverage) result.coverage = input.coverage;
   if (input.autoChecks) result.autoChecks = input.autoChecks;
   if (input.autoChecksNotRun) result.autoChecksNotRun = input.autoChecksNotRun;
   if (input.turnLimits !== undefined) result.turnLimits = input.turnLimits;
@@ -281,6 +288,9 @@ export function buildRunResult(input: ResultInput): RunResult {
     throw new Error(
       `buildRunResult: outcome "passed" requires an evaluator PASS, got "${input.evaluatorStatus ?? "none"}"`
     );
+  }
+  if (result.ok && input.coverage && "uncovered" in input.coverage && input.coverage.uncovered.length) {
+    throw new Error(`buildRunResult: outcome "${input.outcome}" with ${input.coverage.uncovered.length} changed file(s) not covered`);
   }
   if (input.outcome === "passed" && input.autoChecks?.failed.length) {
     throw new Error(`buildRunResult: outcome "passed" with failed [auto] checks (${input.autoChecks.failed.join(",")})`);
@@ -339,6 +349,18 @@ export function renderVerdictBanner(result: RunResult): string {
   }
   if (result.autoChecksNotRun) {
     lines.push(`- **[auto] checks:** not run — ${result.autoChecksNotRun.reason} (criteria ${result.autoChecksNotRun.criteria.join(", ")})`);
+  }
+  if (result.coverage) {
+    const c = result.coverage;
+    lines.push(
+      "uncovered" in c
+        ? `- **Changed files:** ${c.changed} since \`${c.base}\`: ${c.reviewed} reviewed, ${c.skipped.length} skipped with a reason, ${c.uncovered.length} not covered — ${c.path}`
+        : `- **Changed files:** no list — ${c.notApplicable}`
+    );
+    // JSON.stringify: a file name may hold a line break or markup, and must not add a banner line.
+    const names = (f: string[]) => f.slice(0, 10).map((n) => JSON.stringify(n)).join(", ").slice(0, 500) + (f.length > 10 ? `, and ${f.length - 10} more` : "");
+    if ("uncovered" in c && c.skipped.length) lines.push(`- **Nobody read (${c.skipped.length}):** ${names(c.skipped)}`);
+    if ("uncovered" in c && c.uncovered.length) lines.push(`- **NOT COVERED (${c.uncovered.length}):** ${names(c.uncovered)}`);
   }
   if (result.failedToReview?.length) {
     const dims = result.failedToReview.map((d) => `${d.dimension} (${d.error})`).join("; ");

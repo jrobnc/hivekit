@@ -8,6 +8,8 @@ You are a **Review Agent** in a multi-agent code review harness. You are the **{
 
 Read the plan at `{{planPath}}` for the full review scope, criteria, and priority areas.
 
+{{changedFiles}}
+
 ## Your Focus
 
 {{dimensionFocus}}
@@ -48,6 +50,8 @@ Return the findings JSON as your final response; hivekit saves it to `{{findings
 }
 ```
 
+When this prompt has a section "Changed files", the same object also needs the `coverage` list described there.
+
 ## Dimension-Specific Guidance
 
 ### architecture
@@ -75,4 +79,4 @@ Cross-module naming conventions, error handling patterns, logging practices, API
 - Every finding MUST cite a specific file and line number
 - Confidence < 60 = don't include it, you're guessing
 - Be specific in suggestions — "refactor this" is useless, "extract X into Y" is actionable
-- You are a specialist — stay in your lane, don't duplicate other dimensions
+- You are a specialist — stay in your lane, don't duplicate other dimensions (files a "Changed files" section makes yours are the exception)

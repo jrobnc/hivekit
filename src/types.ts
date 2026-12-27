@@ -84,6 +84,8 @@ export interface HarnessConfig {
   json?: boolean;
   /** Commands from --check (task-string runs only) */
   checks: string[];
+  /** Review mode: compare with this ref to list the changed files (default: the main branch) */
+  base?: string;
   /** Also emit a structured intent.yaml alongside the markdown artifacts */
   emitYaml?: boolean;
   /** Max turns for every phase unless a per-phase override is set; see README → Turn limits */
@@ -103,6 +105,28 @@ export interface RunContext {
   intent?: IntentDoc;
   /** Set when review mode refuses to run the intent's [auto] commands; the reason. */
   checksNotRun?: string;
+  /** Review mode: the changed files, listed before any agent runs (src/coverage.ts). */
+  coverage?: Coverage;
+}
+
+export interface CoverageFile {
+  file: string;
+  /** `pending` until the reviewers are done; `uncovered` when none of them accounted for it. */
+  status: "pending" | "reviewed" | "skipped" | "uncovered";
+  /** The dimension that must account for it. */
+  owner?: string;
+  reviewedBy?: string[];
+  /** dimension -> reason */
+  skippedBy?: Record<string, string>;
+}
+
+/** coverage.json of a review run. */
+export interface Coverage {
+  /** The ref the change is compared with. */
+  base?: string;
+  /** Why there is no list of changed files; `files` is empty then. */
+  notApplicable?: string;
+  files: CoverageFile[];
 }
 
 export interface Finding {
@@ -121,6 +145,8 @@ export interface DimensionFindings {
   runId: string;
   findings: Finding[];
   error?: string; // set when the dimension FAILED-TO-REVIEW
+  /** As the agent returned it; src/coverage.ts checks every entry. */
+  coverage?: unknown;
 }
 
 export interface CriterionScore {
@@ -188,6 +214,8 @@ export interface RunResult {
   failedToReview?: { dimension: string; error: string }[];
   /** Present only when outcome is "passed" and the advisor's final check did not run. */
   finalCheck?: { ran: false; reason: string };
+  /** Review mode: how many changed files were accounted for, or why there was no list. */
+  coverage?: { base?: string; changed: number; reviewed: number; skipped: string[]; uncovered: string[]; path: string } | { notApplicable: string };
   schemaVersion: 1;
   runId: string;
   mode: Mode;
@@ -226,6 +254,7 @@ export interface PlannerOutput {
 export interface GeneratorOutput {
   mode: Mode;
   findings?: DimensionFindings[];
+  coverage?: Coverage;
   progressPath?: string;
 }
 

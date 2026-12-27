@@ -12,6 +12,8 @@ Depth: {{depth}}
 These are the standards the review agents will hold the code to — treat unjustified
 complexity, speculative abstraction, and oversized changes as reviewable problems.
 
+{{changedFiles}}
+
 ## Instructions
 
 1. Explore the codebase structure — files, architecture, tech stack, dependencies

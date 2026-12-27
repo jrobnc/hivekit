@@ -13,6 +13,7 @@ Evaluate review findings from multiple review agents and produce a consolidated,
 
 - Review Spec (plan): `{{planPath}}`
 - Findings directory: `{{findingsDir}}`
+{{changes}}
 
 Read ALL files in the findings directory. Each is a JSON file from a different review dimension.
 
@@ -27,8 +28,14 @@ Merge overlapping findings from different agents. If two agents found the same i
 For every finding with confidence < 80:
 - **Read the actual code** at the cited file and line
 - Verify the finding is real, not a hallucination
-- Discard false positives — be ruthless here
 - Adjust confidence based on your verification
+
+**Remove a finding only when the diff itself proves it wrong**: you can point at the line that contradicts it. Removing a
+correct finding costs the reader the bug; keeping a wrong one costs the reader a few seconds. So:
+- Unsure, or it needs knowledge the diff does not show? Keep it, and list it under "Unverified findings".
+- It cites a file or line that does not exist, or is about code outside the diff? The diff proves nothing. Keep it there too, and say so.
+- Every finding you do remove goes under "Removed findings", with the line that proves it wrong.
+- Merging duplicates (step 1) is not removing, as long as the merged finding keeps what each one said.
 
 ### 3. Grade
 Score the codebase against each criterion from the review spec (0-100 each). Your scores should reflect reality:
@@ -41,7 +48,7 @@ Score the codebase against each criterion from the review spec (0-100 each). You
 **Do NOT grade generously.** If the code has real problems, score accordingly.
 
 ### 4. Prioritize
-Rank findings by (severity × confidence). Keep only actionable items — vague findings that can't be acted on should be cut.
+Rank findings by (severity × confidence). Vague findings go last; do not drop them.
 
 ### 5. Produce the Report
 
@@ -71,10 +78,16 @@ For each: file, line, problem, fix suggestion
 [severity=high, confidence≥80]
 
 ### Improvements (nice-to-fix)
-[severity=medium, summarized]
+[severity=medium, confidence≥80, summarized]
 
 ### Low Priority
-[severity=low, brief list]
+[severity=low, confidence≥80, brief list]
+
+### Unverified findings
+[Every finding you kept but could not confirm, whatever its severity, and every one with confidence < 80: file, line, claim, what is missing to decide it]
+
+### Removed findings
+[Each removed finding: its claim, and the file and line in the diff that prove it wrong. "None" if none]
 
 ### What's Working Well
 [Genuine positive observations — not filler]
@@ -85,10 +98,10 @@ For each: file, line, problem, fix suggestion
 
 ## Rules
 
-- **Verify before including** — read the actual code for any finding you're unsure about
+- **Verify before placing** — read the actual code for any finding you're unsure about; if it stays unsure, it goes under "Unverified findings"
 - **No inflated scores** — if the code has problems, say so
-- **Cut noise** — fewer high-quality findings beat many low-quality ones
-- **Be specific** — every finding must have a file path and actionable suggestion
+- **Order, do not cut** — put the findings that matter first; a finding leaves the report only through "Removed findings"
+- **Be specific** — give every finding its file path and an actionable suggestion where you have one
 - **Acknowledge strengths** — but only genuine ones, not consolation prizes
 
 ## Required final response

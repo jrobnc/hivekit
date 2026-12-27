@@ -121,6 +121,12 @@ Before every evaluation round hivekit runs each command itself (`bash -c` with t
 
 An `[auto]` bullet with no command still works but is labelled `auto (unverified)`, graded from the code, and parsing prints a `WARN` line for it.
 
+### Review mode accounts for every changed file
+
+Before any agent starts, hivekit lists the files that changed since the main branch (`--base <ref>` picks another ref; uncommitted and untracked files count) in `coverage.json`, and saves the diff as `changes.diff`. hivekit gives every file one reviewer who must account for it. Reviewers report files as `reviewed`, or `skipped` with a reason; the report names every file that was only skipped. If a file is missing from every reviewer's list, the run ends as `errored` (exit 4) and the report names it. The list comes from git, so an agent cannot shorten it; that a file was really read is still the agent's word. Files that git was told not to compare, and checked-out submodules, are always on the list; a submodule, or a folder with many new files, is one entry.
+
+With nothing to compare (not a git repository, no main branch, nothing changed) the whole codebase is reviewed as before, and the result says why there was no list. The evaluator may remove a finding only when the diff proves it wrong; everything else it could not confirm is listed as unverified.
+
 ### Review mode is read-only
 
 In `--mode review` the planner, reviewers, evaluator and advisor get `Read/Glob/Grep` and nothing else, so a prompt injection in unfamiliar code cannot turn into code execution; hivekit saves the spec, findings and report they return. What can and cannot run on your machine in review mode:
@@ -131,6 +137,7 @@ In `--mode review` the planner, reviewers, evaluator and advisor get `Read/Glob/
 - `[auto]` commands from a `HIVE.md` inside the reviewed repo are **not** run.
 - What does run: commands from an intent file outside the repo, or from `--check`, through `bash -c` (the run's PATH; no login profile) with the environment stripped as above.
 - Failed checks are reported, not enforced: an explicit `--mode review` run still exits 0, and the banner says `reported, not enforced in review mode`.
+- hivekit itself runs `git` in the reviewed repo to list the changed files. Diff drivers, filters, hooks, the fsmonitor hook and object fetching from that repo's own config are switched off for it.
 - `HIVEKIT_REVIEW_ALLOW_BASH=1` turns both back on: `Bash` for the planner, reviewers and advisor (the evaluator never gets it) and the commands of a repo-resident intent. A prompt injection in the reviewed repo can then execute commands on your machine.
 - hivekit writes `.hivekit/runs/` and `.git/info/exclude` into the repo, and sends repo content to the model provider.
 
@@ -325,6 +332,7 @@ HIVEKIT_PROVIDER=openai-compatible HIVEKIT_PROVIDER_CONFIG=./provider.json hivek
 | `--agent` | file path | none | Run an agent definition (`HIVE.md` + front matter; see [docs/AGENT_SPEC.md](docs/AGENT_SPEC.md)). Not combinable with `--intent`, `--plan`, `--check` or a task |
 | `--validate` | flag | off | With `--agent`: validate the file and exit (0 valid, 2 invalid); no run |
 | `--json` | flag | off | With `--agent --validate`: print the result as one JSON object |
+| `--base` | git ref | main branch | Review mode: compare with this ref to list the changed files that must be accounted for |
 | `--yaml` | flag | off | Also emit a structured `intent.yaml` alongside the markdown artifacts (machine view for tooling; markdown stays the source of truth) |
 | `--mode` | `review`, `build`, `improve` | inferred | Run mode |
 | `--depth` | `quick`, `standard`, `deep` | `standard` | Agent thoroughness |
@@ -440,6 +448,8 @@ local `.git/info/exclude` (HiveKit adds `.hivekit/` there; tracked files are nev
 ├── progress.md   # Generator progress
 ├── report.md     # Evaluator report, under hivekit's authoritative verdict banner
 ├── result.json   # Machine-readable run result — the thing to script against
+├── coverage.json # review mode: every changed file and how it ended
+├── changes.diff  # review mode: the change under review
 └── findings/     # review mode only
 ```
 
@@ -458,7 +468,7 @@ disk, or from prose an agent wrote into a report.
 | 1    | `crashed`              | hivekit or an agent errored; run aborted              |
 | 2    | `failed`               | Evaluator judged the work and rejected it             |
 | 3    | `max_rounds_exhausted` | Rounds ran out with no evaluator PASS                 |
-| 4    | `errored`              | Evaluator produced no usable verdict (nothing verified), or a review dimension FAILED-TO-REVIEW |
+| 4    | `errored`              | Evaluator produced no usable verdict (nothing verified), a review dimension FAILED-TO-REVIEW, or a changed file nobody accounted for |
 | 75   | (none)                 | Admission refused (another run active or memory pressure); nothing ran, no `result.json` |
 
 The launcher's no-token exit 3 happens before Node starts: it prints a stderr message and writes no `result.json`, which is how it differs from `max_rounds_exhausted`.
