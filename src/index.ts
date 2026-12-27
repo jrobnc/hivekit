@@ -30,6 +30,7 @@ import {
   isSuccessOutcome,
 } from "./outcome.js";
 import { getProvider } from "./providers/index.js";
+import { instructionChanges, instructionNotice, snapshotInstructions } from "./instructions.js";
 import { startCoverage, uncoveredFiles, COVERAGE_FILE } from "./coverage.js";
 import { resolveTurnLimits, describeTurnLimits } from "./turns.js";
 import { registerRun, unregisterRun, liveRuns, otherLiveRuns, readPressureLevel, checkAdmission, ADMISSION_EXIT_CODE } from "./registry.js";
@@ -493,6 +494,7 @@ async function finalizeRun(
     failedToReview: args.failedToReview,
     finalCheckNotRun: args.finalCheckNotRun,
     coverage: coverageSummary(ctx.coverage),
+    instructionFilesChanged: ctx.instructionFilesSeen && [...ctx.instructionFilesSeen].sort(),
     autoChecks: args.checks?.length
       ? { total: args.checks.length, failed: args.checks.filter(isFailedCheck).map((c) => c.index), path: `checks-round-${args.checksRound}.json`, ...orphaned }
       : undefined,
@@ -708,6 +710,16 @@ async function main(): Promise<RunOutcome> {
         : `[coverage] ${ctx.coverage.files.length} changed file(s) since ${ctx.coverage.base}; each must end as reviewed or skipped with a reason`);
     }
 
+    // Recorded before any agent runs. Review mode needs none of this: its agents cannot write and never load these files.
+    const instructions = config.mode === "review" ? undefined : snapshotInstructions(config.cwd);
+    const checkInstructions = async (): Promise<string> => {
+      if (!instructions) return "";
+      ctx.instructionChanges = await instructionChanges(instructions, config.cwd, ctx.runDir);
+      for (const c of ctx.instructionChanges) (ctx.instructionFilesSeen ??= new Set()).add(c.file);
+      if (ctx.instructionChanges.length) console.log(`[instructions] ${ctx.instructionChanges.length} project instruction file(s) changed during the run; the checking agents get the versions from its start`);
+      return instructionNotice(ctx.instructionChanges, ctx.runDir);
+    };
+
     // ── Phase 1: Planning ────────────────────────────────────────
     let plan: { planPath: string; planContent: string };
 
@@ -745,7 +757,7 @@ async function main(): Promise<RunOutcome> {
     // ── Checkpoint 1: plan ──────────────────────────────────────
     if (adviseEarly) {
       console.log("\n═══ Advisor: plan check ═══");
-      const a = await advise("plan", config.cwd, runContext, ctx.runId, false, config.mode);
+      const a = await advise("plan", config.cwd, runContext, ctx.runId, false, config.mode, await checkInstructions());
       await writeFile(join(ctx.runDir, "advisor-plan.md"), a.note + "\n", "utf-8");
       console.log(a.notRun ? `[advisor] plan check NOT RUN (${a.notRun}), proceeds` : a.ok ? "[advisor] plan checked, proceeds" : `[advisor] OBJECTION\n${a.note}`);
       if (!a.ok) evaluatorFeedback = `Advisor objection to the plan. Address it while building:\n${a.note}`;
@@ -788,6 +800,7 @@ async function main(): Promise<RunOutcome> {
         });
         console.log(`[checks] ${checks.length} run by hivekit, ${failed.length} failed (${checksFile})`);
       }
+      await checkInstructions(); // after the [auto] commands: they can run code the builder wrote
       const gated = applyCheckGate(await runEvaluator(ctx, round, checks), checks);
       const evaluation = gated.evaluation;
       lastEvaluation = evaluation;
@@ -805,7 +818,7 @@ async function main(): Promise<RunOutcome> {
       if (evaluation.status === "passed" && advised) {
         console.log("\n═══ Advisor: done check ═══");
         if (highStakes) console.log(`[tier] advisor done check escalates to ${getProvider().modelFor(TIERS.adviseEscalated.role)}: Stakes: high declared`);
-        const a = await advise("done", config.cwd, `${runContext}\nReport: ${join(ctx.runDir, "report.md")}`, ctx.runId, highStakes, config.mode);
+        const a = await advise("done", config.cwd, `${runContext}\nReport: ${join(ctx.runDir, "report.md")}`, ctx.runId, highStakes, config.mode, await checkInstructions());
         await writeFile(join(ctx.runDir, `advisor-done-r${round}.md`), a.note + "\n", "utf-8");
         if (!a.ok) {
           console.log(`[advisor] OBJECTION\n${a.note}`);
@@ -870,7 +883,7 @@ async function main(): Promise<RunOutcome> {
         if (same !== false) {
           // Same failure twice on the cheaper tiers: escalate the advisor.
           console.log(`[tier] advisor stuck check escalates to ${getProvider().modelFor(TIERS.adviseEscalated.role)}: same failure twice on the cheaper tiers`);
-          const a = await advise("stuck", config.cwd, `${runContext}\nLatest evaluator feedback:\n${evaluation.feedback}`, ctx.runId, true, config.mode);
+          const a = await advise("stuck", config.cwd, `${runContext}\nLatest evaluator feedback:\n${evaluation.feedback}`, ctx.runId, true, config.mode, await checkInstructions());
           await writeFile(join(ctx.runDir, `advisor-stuck-r${round}.md`), a.note + "\n", "utf-8");
           evaluatorFeedback += `\n\nAdvisor on the repeated failure:\n${a.note}`;
         }

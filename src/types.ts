@@ -1,3 +1,4 @@
+import type { InstructionChange } from "./instructions.js";
 export type Mode = "review" | "build" | "improve";
 export type Depth = "quick" | "standard" | "deep";
 
@@ -107,6 +108,10 @@ export interface RunContext {
   checksNotRun?: string;
   /** Review mode: the changed files, listed before any agent runs (src/coverage.ts). */
   coverage?: Coverage;
+  /** Project instruction files that differed from the start of the run at the latest check (src/instructions.ts). */
+  instructionChanges?: InstructionChange[];
+  /** Every file that differed at any check, also when a later round put it back. */
+  instructionFilesSeen?: Set<string>;
 }
 
 export interface CoverageFile {
@@ -214,6 +219,8 @@ export interface RunResult {
   failedToReview?: { dimension: string; error: string }[];
   /** Present only when outcome is "passed" and the advisor's final check did not run. */
   finalCheck?: { ran: false; reason: string };
+  /** Present only when project instruction files (CLAUDE.md and the like) changed during the run. */
+  instructionFilesChanged?: string[];
   /** Review mode: how many changed files were accounted for, or why there was no list. */
   coverage?: { base?: string; changed: number; reviewed: number; skipped: string[]; uncovered: string[]; path: string } | { notApplicable: string };
   schemaVersion: 1;

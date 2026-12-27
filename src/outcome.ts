@@ -230,6 +230,7 @@ export interface ResultInput {
   /** Why the advisor's final check did not run; only used on a "passed" outcome. */
   finalCheckNotRun?: string;
   coverage?: RunResult["coverage"];
+  instructionFilesChanged?: string[];
   autoChecks?: RunResult["autoChecks"];
   autoChecksNotRun?: RunResult["autoChecksNotRun"];
   timestamp?: string;
@@ -263,6 +264,12 @@ export function buildRunResult(input: ResultInput): RunResult {
     const reason = input.finalCheckNotRun.replace(/[\s|]+/g, " ").trim().slice(0, 160) || "no reason given";
     result.finalCheck = { ran: false, reason };
     result.result = `${result.result}, final check not run (${reason})`;
+  }
+  if (input.instructionFilesChanged?.length) {
+    const files = input.instructionFilesChanged;
+    result.instructionFilesChanged = files;
+    // Only behind a PASSED: the other labels stay as they are, and the banner names the files either way.
+    if (input.outcome === "passed") result.result += `, project instruction files changed (${files.length})`;
   }
   if (input.coverage) result.coverage = input.coverage;
   if (input.autoChecks) result.autoChecks = input.autoChecks;
@@ -350,6 +357,11 @@ export function renderVerdictBanner(result: RunResult): string {
   if (result.autoChecksNotRun) {
     lines.push(`- **[auto] checks:** not run — ${result.autoChecksNotRun.reason} (criteria ${result.autoChecksNotRun.criteria.join(", ")})`);
   }
+  // JSON.stringify: a file name may hold a line break or markup, and must not add a banner line.
+  const names = (f: string[]) => f.slice(0, 10).map((n) => JSON.stringify(n)).join(", ").slice(0, 500) + (f.length > 10 ? `, and ${f.length - 10} more` : "");
+  if (result.instructionFilesChanged) {
+    lines.push(`- **Project instruction files changed during the run (${result.instructionFilesChanged.length}):** ${names(result.instructionFilesChanged)}`);
+  }
   if (result.coverage) {
     const c = result.coverage;
     lines.push(
@@ -357,8 +369,6 @@ export function renderVerdictBanner(result: RunResult): string {
         ? `- **Changed files:** ${c.changed} since \`${c.base}\`: ${c.reviewed} reviewed, ${c.skipped.length} skipped with a reason, ${c.uncovered.length} not covered — ${c.path}`
         : `- **Changed files:** no list — ${c.notApplicable}`
     );
-    // JSON.stringify: a file name may hold a line break or markup, and must not add a banner line.
-    const names = (f: string[]) => f.slice(0, 10).map((n) => JSON.stringify(n)).join(", ").slice(0, 500) + (f.length > 10 ? `, and ${f.length - 10} more` : "");
     if ("uncovered" in c && c.skipped.length) lines.push(`- **Nobody read (${c.skipped.length}):** ${names(c.skipped)}`);
     if ("uncovered" in c && c.uncovered.length) lines.push(`- **NOT COVERED (${c.uncovered.length}):** ${names(c.uncovered)}`);
   }
