@@ -135,7 +135,7 @@ hivekit records those files before the first agent runs, and looks again right b
 
 - in every folder of the target except `node_modules`, `.git` and `.hivekit`, and in the folders above it;
 - with the rules, skills, agents, commands and hooks in each `.claude` there, except the one in your home folder and by-products of running them (`__pycache__`, `*.pyc`, `*.log`, `node_modules`; a `.md` file always counts);
-- the settings in the target's own `.claude`, and `.claude/settings.local.json` at the top of its checkout and in the repository's main checkout (for a bare repository or a submodule, in the git folder). Approving a permission for good in another session there counts as a change.
+- the settings in the target's own `.claude`, and `.claude/settings.local.json` at the top of its checkout and in the repository's main checkout (for a bare repository, inside it). Approving a permission for good in another session there counts as a change.
 
 A target with more than 100,000 folders can't be looked through completely, so it always counts as changed.
 
