@@ -64,8 +64,17 @@ done
 # `status` / `--status` only reads the admission registry: no Claude work, so skip the token gate
 # (a launchd memguard daemon has no Keychain access). The env stripping still applies.
 for _arg in "$@"; do
-  [[ "$_arg" == "status" || "$_arg" == "--status" ]] || continue
+  [[ "$1" == "status" || "$_arg" == "--status" ]] || continue
   exec env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN "${UNSET_ARGS[@]}" node "$ENTRY" "$@"
+done
+
+# Match the five phase choices in providers/index.ts, including empty overrides.
+default_provider="${HIVEKIT_PROVIDER:-claude}"
+needs_claude=""
+for provider in "${HIVEKIT_PROVIDER_PLAN:-$default_provider}" "${HIVEKIT_PROVIDER_BUILD:-$default_provider}" \
+                "${HIVEKIT_PROVIDER_REVIEW:-$default_provider}" "${HIVEKIT_PROVIDER_EVALUATE:-$default_provider}" \
+                "${HIVEKIT_PROVIDER_ADVISE:-$default_provider}"; do
+  if [[ "$provider" == "claude" ]]; then needs_claude=1; break; fi
 done
 
 # Auth for the Planner/Generator/Evaluator subprocesses. If the caller did not set
@@ -78,7 +87,7 @@ done
 # mid-phase with "OAuth token revoked" at the exact minute the Keychain entry refreshed).
 # The Agent SDK reads the Keychain itself on each call and follows the rotation.
 keychain_token=""
-if [[ "${HIVEKIT_PROVIDER:-claude}" == "claude" && -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]] && command -v security >/dev/null 2>&1; then
+if [[ -n "$needs_claude" && -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]] && command -v security >/dev/null 2>&1; then
   keychain_token="$(security find-generic-password -s "Claude Code-credentials" -w 2>/dev/null \
     | python3 -c "import sys,json; t=json.load(sys.stdin)['claudeAiOauth']['accessToken']; print('present' if isinstance(t,str) and t else '', end='')" 2>/dev/null || true)"
 fi
@@ -100,7 +109,7 @@ done
 # to metered API billing or die mid-run. HARNESS_ALLOW_API_KEY is the deliberate
 # API-billing override; HIVEKIT_ALLOW_NO_TOKEN is for tests/CI only. A
 # ~/.claude/.credentials.json file (Linux/no-Keychain login) also counts as a token source.
-if [[ "${HIVEKIT_PROVIDER:-claude}" == "claude" && -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" && -z "$keychain_token" && -z "${HARNESS_ALLOW_API_KEY:-}" && -z "${HIVEKIT_ALLOW_NO_TOKEN:-}" && ! -f "${HOME:-}/.claude/.credentials.json" ]]; then
+if [[ -n "$needs_claude" && -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" && -z "$keychain_token" && -z "${HARNESS_ALLOW_API_KEY:-}" && -z "${HIVEKIT_ALLOW_NO_TOKEN:-}" && ! -f "${HOME:-}/.claude/.credentials.json" ]]; then
   if [[ -n "$validate_only" ]]; then
     export HIVEKIT_TOKEN_GATE_SKIPPED=validate
   else

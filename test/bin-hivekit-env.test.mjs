@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -171,6 +171,7 @@ function runLauncherNoToken(extraEnv, { security = "#!/usr/bin/env bash\nexit 1\
   delete env.CLAUDE_CODE_OAUTH_TOKEN;
   delete env.HARNESS_ALLOW_API_KEY;
   delete env.HIVEKIT_ALLOW_NO_TOKEN;
+  for (const key of Object.keys(env)) if (key.startsWith("HIVEKIT_PROVIDER")) delete env[key];
   try {
     return spawnSync("bash", [hivekitBin, ...args], {
       env: { ...env, ...extraEnv },
@@ -259,6 +260,43 @@ test("bin/hivekit skips the token check for a non-claude provider but still stri
   assert.equal(proc.status, 0, `stderr: ${proc.stderr}`);
   assert.ok(proc.stdout.includes("PATH="), "node must have been exec'd");
   assert.ok(!proc.stdout.includes("ANTHROPIC_API_KEY="));
+});
+
+const phases = ["PLAN", "BUILD", "REVIEW", "EVALUATE", "ADVISE"];
+
+test("bin/hivekit neither asks for a token nor reads the Keychain when every phase overrides claude", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "hivekit-keychain-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const overrides = Object.fromEntries(phases.map((p) => [`HIVEKIT_PROVIDER_${p}`, "command"]));
+  for (const env of [{ HIVEKIT_PROVIDER: "command" }, { ...overrides, HIVEKIT_PROVIDER_REVIEW: "openai-compatible" }]) {
+    const proc = runLauncherNoToken({ ...env, MARKER: join(dir, "called") }, {
+      security: '#!/bin/sh\ntouch "$MARKER"\nexit 1\n',
+    });
+    assert.equal(proc.status, 0, proc.stderr);
+    assert.match(proc.stdout, /PATH=/);
+    assert.equal(existsSync(join(dir, "called")), false);
+  }
+});
+
+test("bin/hivekit checks the Keychain and fails closed if a single phase uses claude", () => {
+  for (const phase of phases) {
+    const env = { HIVEKIT_PROVIDER: "command", [`HIVEKIT_PROVIDER_${phase}`]: "claude" };
+    const proc = runLauncherNoToken(env);
+    assert.equal(proc.status, 3, phase);
+    assert.match(proc.stderr, /no Claude Max OAuth token/);
+    assert.doesNotMatch(proc.stdout, /PATH=/);
+  }
+  const env = { HIVEKIT_PROVIDER: "command", HIVEKIT_PROVIDER_EVALUATE: "claude" };
+  const ok = runLauncherNoToken(env, { security: `#!/bin/sh\necho '{"claudeAiOauth":{"accessToken":"kc-secret"}}'\n` });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.doesNotMatch(ok.stdout, /kc-secret/);
+  assert.equal(runLauncherNoToken(env, { args: ["build something", "--name", "status"] }).status, 3);
+});
+
+test("bin/hivekit treats an empty phase override as the default provider", () => {
+  const overrides = Object.fromEntries(phases.map((p) => [`HIVEKIT_PROVIDER_${p}`, "command"]));
+  assert.equal(runLauncherNoToken({ ...overrides, HIVEKIT_PROVIDER_PLAN: "" }).status, 3);
+  assert.equal(runLauncherNoToken({ HIVEKIT_PROVIDER: "command", HIVEKIT_PROVIDER_PLAN: "" }).status, 0);
 });
 
 test("bin/hivekit does not read the Keychain for a non-claude provider", () => {

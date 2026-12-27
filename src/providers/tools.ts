@@ -5,6 +5,12 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "pat
 type Args = Record<string, any>;
 interface Ctx { cwd?: string; allowedTools: string[]; apiKeyEnv?: string }
 
+export function childEnv(apiKeyEnv?: string): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(process.env).filter(([k]) =>
+    k !== apiKeyEnv && k !== "CLAUDE_CODE_OAUTH_TOKEN" && !k.startsWith("ANTHROPIC_") && !k.startsWith("HIVEKIT_COMMAND_")
+  ));
+}
+
 const str = (description: string) => ({ type: "string", description });
 const def = (name: string, description: string, properties: Args, required: string[]) => ({
   type: "function",
@@ -109,7 +115,7 @@ async function run(name: string, a: Args, cwd: string, apiKeyEnv?: string): Prom
           cwd,
           timeout,
           maxBuffer: 10 * 1024 * 1024,
-          env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== apiKeyEnv && k !== "CLAUDE_CODE_OAUTH_TOKEN" && !k.startsWith("ANTHROPIC_"))),
+          env: childEnv(apiKeyEnv),
         }, (err, stdout, stderr) => {
           const code = err ? (typeof err.code === "number" ? err.code : err.killed ? "timeout" : "error") : 0;
           res(truncate(`exit code: ${code}\n${stdout}${stderr ? `\nstderr:\n${stderr}` : ""}`, 30_000));

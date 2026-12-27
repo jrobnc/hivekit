@@ -14,9 +14,9 @@ export interface ProviderRunInput {
   permissionMode: string;
   maxTurns: number;
   maxBudgetUsd?: number;
-  /** Review mode must not load the reviewed repo's settings/hooks (claude adapter). Other providers ignore it. */
+  /** Review mode must not load the reviewed repo's settings/hooks. */
   mode?: Mode;
-  /** false: start without the project's instruction files and settings, in any mode (claude adapter). */
+  /** false: start without the project's instruction files and settings, in any mode. */
   projectFiles?: boolean;
   onProgress?: (indicator: string) => void;
 }
@@ -41,7 +41,7 @@ export interface ProviderRunOutput {
 }
 
 export interface Provider {
-  /** "claude" | "openai-compatible" */
+  /** "claude" | "openai-compatible" | "command" */
   readonly name: string;
   modelFor(role: Role): string;
   run(input: ProviderRunInput): Promise<ProviderRunOutput>;

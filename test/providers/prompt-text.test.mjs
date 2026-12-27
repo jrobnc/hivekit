@@ -157,13 +157,14 @@ test("claude.ts is the only place that starts a Claude session, and it escapes t
     'import { query } from "@anthropic-ai/claude-agent-sdk";',
     'import type { Options, PermissionMode, SettingSource } from "@anthropic-ai/claude-agent-sdk";',
   ]);
-  // Other child processes: git (instructions, paths), ps and sysctl (registry), the intent's own checks (trust), and the
-  // other provider's Bash tool (tools). None starts a model.
-  assert.deepEqual(hits(/["'](node:)?child_process["']/), ["instructions.ts", "paths.ts", "providers/tools.ts", "registry.ts", "trust.ts"]);
+  // Other child processes: git, the configured executable (command), Bash (tools), ps and sysctl, and intent checks.
+  const filesWithChildren = ["instructions.ts", "paths.ts", "providers/command.ts", "providers/tools.ts", "registry.ts", "trust.ts"];
+  assert.deepEqual(hits(/["'](node:)?child_process["']/), filesWithChildren);
   // Pinned per file, so one more process in a listed file has to be read too.
   const starts = (f) => (read(f).match(/(?<![.\w])(spawn|exec|execFile|fork)(Sync)?\(\s*[^,\s]+/g) ?? []).map((c) => c.replace(/\s+/g, ""));
-  assert.deepEqual(Object.fromEntries(["instructions.ts", "paths.ts", "providers/tools.ts", "registry.ts", "trust.ts"].map((f) => [f, starts(f)])), {
-    "instructions.ts": ['execFileSync("git"'], "paths.ts": ["exec(file"], "providers/tools.ts": ["exec(String(a.command)"],
+  assert.deepEqual(Object.fromEntries(filesWithChildren.map((f) => [f, starts(f)])), {
+    "instructions.ts": ['execFileSync("git"'], "paths.ts": ["exec(file"], "providers/command.ts": ["spawn(command"],
+    "providers/tools.ts": ["exec(String(a.command)"],
     "registry.ts": ['execFileSync("ps"', 'execFileSync("sysctl"'], "trust.ts": ['spawn("bash"'],
   });
   const calls = read("providers/claude.ts").match(/\bquery\(.*/g);
