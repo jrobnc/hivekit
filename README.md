@@ -160,8 +160,8 @@ evaluator, which has no shell, can see them. The run itself never fails because 
 
 hivekit does not interpret other wordings, and "do not commit", "never commit" or `Commit: no` anywhere switches this off.
 Files that already had uncommitted changes before the run are named to the agent as not its own. hivekit starts no agent and
-only writes the note when files were already staged, more than 200 files had changes, one of those files has been renamed or
-deleted since, no branch is checked out, or a merge, rebase, cherry-pick, revert or bisect is under way.
+only writes the note when files were already staged, more than 200 files had changes, one of those files has been changed,
+renamed or deleted since, no branch is checked out, or a merge, rebase, cherry-pick, revert or bisect is under way.
 
 ### Review mode is read-only
 
