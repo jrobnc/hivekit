@@ -150,8 +150,12 @@ test("a repository git refuses or can't read is an error, not a missing reposito
   const lost = tmp("lost"); writeFileSync(join(lost, ".git"), "gitdir: /nowhere/at/all\n");
   await assert.rejects(startCoverage(lost, tmp("run")));
   const theirs = repo();
-  process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = "1"; // git's own switch for "somebody else owns this repository"
-  try { await assert.rejects(startCoverage(theirs, tmp("run")), /dubious ownership/); } finally { delete process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER; }
+  // Git's own switch for "somebody else owns this repository", without this machine's settings: they may trust every folder.
+  const other = { GIT_TEST_ASSUME_DIFFERENT_OWNER: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+  const old = Object.keys(other).map((k) => [k, process.env[k]]);
+  Object.assign(process.env, other);
+  try { await assert.rejects(startCoverage(theirs, tmp("run")), /dubious ownership/); }
+  finally { for (const [k, v] of old) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   const hidden = repo(); g(hidden, "config", "core.bare", "true");
   await assert.rejects(startCoverage(hidden, tmp("run")), /hides its files/);
   const bare = tmp("bare"); g(bare, "init", "-q", "--bare");
