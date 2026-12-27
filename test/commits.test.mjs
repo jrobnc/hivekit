@@ -168,8 +168,9 @@ test("E2E: the reminder comes before the check commands, so their by-products ar
 });
 
 test("E2E: build mode takes back an earlier note once the files are committed", () => {
+  const BUILD_PASS = "EVALUATION: PASS\n| Criterion | Score | Assessment |\n|--|--|--|\n" + ["Feature Completeness", "Code Quality", "Design Quality", "Functionality", "Restraint"].map((c) => `| ${c} | 95/100 | ok |`).join("\n");
   const FAIL = "EVALUATION: FAIL\nSCORES:\n- Completion: 40/100\n\nREQUIRED FIXES:\n1. Not done.";
-  const r = run(ASK, [{ result: "left it" }, COMMIT], { mode: "build", evals: [FAIL, PASS] });
+  const r = run(ASK, [{ result: "left it" }, COMMIT], { mode: "build", evals: [FAIL, BUILD_PASS] });
   assert.deepEqual(r.order, ["builder", "reminder", "evaluator", "builder", "reminder", "evaluator"], r.out);
   assert.match(r.progress, /round 1:[^]*- "app\.js"[^]*round 2:\*\* the files named in the earlier note are no longer uncommitted/);
 });
